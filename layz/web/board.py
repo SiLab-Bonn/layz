@@ -118,3 +118,29 @@ def copper(b: dict) -> dict:
         if p["layer"] in regions and p["w"] > 0 and p["h"] > 0:
             regions[p["layer"]].insert(kdb.DBox(p["x"] - p["w"] / 2, p["y"] - p["h"] / 2, p["x"] + p["w"] / 2, p["y"] + p["h"] / 2).to_itype(NM))
     return {name: region.merged() for name, region in regions.items()}
+
+
+def net_copper(b: dict, nets) -> dict:
+    """Each copper layer's metal of the nets ``nets`` as shapely geometry (mm): their pours less
+    the voids, their traces and pads, and their vias' pads on every copper layer a via passes (a
+    padstack that names no copper layer: all of them). Layers without any are left out."""
+    from shapely.geometry import LineString, Point, Polygon, box
+    from shapely.ops import unary_union
+
+    names = b["copper"]
+    parts: dict[str, list] = {name: [] for name in names}
+    for q in b["polys"]:
+        if q["net"] in nets and q["layer"] in parts and len(q["pts"]) >= 3:
+            parts[q["layer"]].append(Polygon(q["pts"], [h for h in q["holes"] if len(h) >= 3]).buffer(0))
+    for s in b["segs"]:
+        if s["net"] in nets and s["layer"] in parts and s["w"] > 0:
+            parts[s["layer"]].append(LineString([(s["x1"], s["y1"]), (s["x2"], s["y2"])]).buffer(s["w"] / 2))
+    for q in b["pins"]:
+        if q["net"] in nets and q["layer"] in parts and q["w"] > 0 and q["h"] > 0:
+            parts[q["layer"]].append(box(q["x"] - q["w"] / 2, q["y"] - q["h"] / 2, q["x"] + q["w"] / 2, q["y"] + q["h"] / 2))
+    for v in b["vias"]:
+        if v["net"] in nets and v["d"] > 0:
+            on = [names.index(n) for n in v["layers"] if n in names] or list(range(len(names)))
+            for name in names[min(on) : max(on) + 1]:
+                parts[name].append(Point(v["x"], v["y"]).buffer(v["d"] / 2, 4))
+    return {name: unary_union(found) for name, found in parts.items() if found}
