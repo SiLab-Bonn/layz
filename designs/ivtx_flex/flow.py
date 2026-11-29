@@ -103,7 +103,8 @@ def power_integrity():
     analysis.pins([supply, ret], out=out / "pins.csv")
     analysis.resistance(supply, out=out / "resistance.csv")
 
-    # the maps for the viewer: voltage drop from the VRM per rail, current density, via current
+    # the figures: pin voltages and via currents on the board; per layer the loss, the current
+    # density and the voltage drop from the VRM
     plots.plot_dc(supply, out, ret)
 
 
