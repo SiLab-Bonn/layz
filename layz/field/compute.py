@@ -361,7 +361,7 @@ def cross_section(run: Path, tris, sig, owner, volts, axis: int, value: float, t
     99.5th percentile: the corners' peaks would take the whole scale), each conductor's section
     outlined over them with its name and voltage, the dielectrics' interfaces dashed; as a figure
     (section_<plane>_<window>.json, .svg, .pdf) and as VTK with field-line seeds. A window up to
-    three times as wide as high is drawn to scale, a flatter one fills the frame."""
+    six times as wide as high is drawn to scale, a flatter one fills the frame."""
     from frida_core.plot import Figure, Heatmap, Plot, Shape
     from matplotlib.path import Path as MPath
 
@@ -409,7 +409,7 @@ def cross_section(run: Path, tris, sig, owner, volts, axis: int, value: float, t
             for x, z in _outlines(polys, window, closed=True):
                 x, z = _from_top(x, z)
                 shapes.append(Shape(x=x, y=z, label=f"{n} {volts.get(n, 0.0):g} V" if max(x) - min(x) > 0.15 * su else "", filled=True))
-        to_scale = bool(max(su, sz) <= 3 * min(su, sz))
+        to_scale = stretch == 1.0  # up to six times as wide as high
         maps = ((phi, "Potential (V)"), (np.minimum(Em, cap) * k, f"|E|{', clipped' if clipped else ''} ({unit})"))
         panels = [Plot(name=name, title="", x_label=f"{un} (µm)", y_label="z (µm)", x=[], series={}, heatmap=Heatmap(x=edges_u, y=edges_z, z=data.tolist(), label=label), shapes=shapes, equal=to_scale) for name, (data, label) in zip(("potential", "field"), maps)]
         stem = f"section_{an}{value:g}_{tag}"
