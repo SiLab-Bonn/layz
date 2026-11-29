@@ -6,7 +6,7 @@ that connect them, as one command line tool. Install: [docs/install.md](docs/ins
 ```
 layz run FLOW    a design's flow (its flow.py, or the folder with it): its targets, in order
 layz drc lvs FLOW    only those targets (setup first, always); the others keep their last results
-layz web         the runs in a browser, on port 8003: http://HOST:8003/
+layz web         the runs' reports in a browser, on port 8003: http://HOST:8003/
 layz doctor      which external tools this machine has, then the tests
 ```
 
@@ -51,7 +51,7 @@ flowchart LR
     kpcb@{ shape: card, label: "KiCad board" }
     hypf@{ shape: card, label: "HyperLynx .hyp, signal routes as traces" }
     caps@{ shape: card, label: "capacitance matrix .csv" }
-    fld@{ shape: card, label: "E-field, potential .vtk .png" }
+    fld@{ shape: card, label: "E-field, potential: figures, .vtk" }
     svgf@{ shape: card, label: "SVG preview" }
 
     gds & board --> drc --> drcdb
@@ -81,7 +81,8 @@ layz/
 │   ├── hyperlynx/        HyperLynx (runner/: scripts in HyperLynx's own Python)
 │   ├── pex/  field/      capacitance, fields (field/paraview/: scripts for pvpython)
 │   ├── svg/              GDS -> SVG (a utility)
-│   └── cli.py, flow.py, doctor.py, stack.py, plotstyle.py, solvers.py
+│   ├── web/              a run's report (report.py, drawing.py), layz web (server.py)
+│   └── cli.py, flow.py, doctor.py, stack.py, figures.py, solvers.py
 ├── tech/                 processes: stack file, DRC deck, notes
 │   ├── uni-bonn-rdl/
 │   └── multicb/          Multi-CB FR4 and flex buildups
@@ -142,7 +143,7 @@ def drc():
 
 [designs/ivtx_flex/flow.py](designs/ivtx_flex/flow.py) is the same for a KiCad board.
 
-## The log, and `layz web`
+## The log, the report, and `layz web`
 
 While a flow runs, every line of every tool it calls comes to the terminal, one line each with
 its time, level and the tool that said it (`layz.log`):
@@ -159,28 +160,37 @@ tool's own where it tags its lines, else read from the words. The run is recorde
 `results/<design>/`: `run.json` (each target's status, time, error, and the inputs `setup`
 named) and `run.log` (the log).
 
-`layz web`, from the repo, serves those runs on port 8003 (the same idea as FRIDA's viewer on
-8001: on juno, `http://juno.physik.uni-bonn.de:8003/`). The first page lists the designs and their
-last run; click one to open it as one page, top to bottom in the flow's order:
+At its end every `layz run` writes the run's report next to them, in the format FRIDA's flows
+write theirs (`frida_core.report`), its path the run's last line:
 
-* `setup` with the inputs it named: the layout drawn layer by layer (a GDS on its stack, with its
-  labels; a KiCad board as SVG), its stackup, the schematic (SVG pages, or a netlist's nets);
-* then every target with its status, time, tables (the CSVs it wrote: DRC rules, LVS findings,
-  DC drop, eyes, ...), plots and log; the board target with the board HyperLynx simulates
-  (copper by layer: click a layer in the stackup to hide it, click copper for its net and pins;
-  trace widths, via sizes and spans).
+* `report.html`: one page that needs nothing else (no script, nothing fetched, the browser's own
+  fonts, its light or dark scheme). Open it in a browser as it is, from a machine that mounts juno
+  over SFTP too (Nautilus: `sftp://juno.physik.uni-bonn.de/...`, then the file in Firefox).
+* `report.md`: the same as Markdown, its figures as SVG files in `report/`.
 
-Without the server: every `layz run` also writes the same page as files,
-`results/<design>/report.html` (its data in `results/<design>/web/report/`, read as views open),
-its path the run's last line. Open it in a browser as it is, from a machine that mounts juno over
-SFTP too (Nautilus: `sftp://juno.physik.uni-bonn.de/...`, then the file in Firefox).
+The report starts with a summary of the flow's steps (status, result, time). Then each step is a
+row, its tables at the left and what it made at the right (one column on a narrow page):
+
+* tables: the CSVs the step wrote (DRC rules, LVS findings, DC drop, eyes, ...); for `setup` the
+  inputs and the stack, for the board step the board's facts, trace widths and via sizes. A table
+  wider than the column comes in parts; a long listing (every pin) stays in its CSV file.
+* figures: the step's plots, those of one kind together (the eyes of every pair, then the TDRs).
+* the layout from above and as solids, behind a switch: a GDS on its stack in `setup`, the board
+  HyperLynx simulates in the board step. Copper counts from the bottom, Metal 1 to n (the stack
+  table says which is which); a box per layer hides it.
+* DRC and LVS findings marked on the faded layout.
+* KiCad's drawing of the schematic, and of a KiCad board in the same colours as the layout.
+
+`layz web`, from the repo, serves `results/` on port 8003 for a machine that cannot open the
+files themselves (on juno, `http://juno.physik.uni-bonn.de:8003/`): its first page lists the runs,
+each a link to its `report.html`.
 
 ## The API
 
 Every tool has the same API, one package each: `run` runs it into a folder with every option
 given (keyword-only, no defaults: each target says every setting it uses, so it reads on its
 own), `analysis` checks the results against limits (a table, printed and written as CSV),
-`plots` plots them in `layz.plotstyle`:
+`plots` plots them as figures (`layz.figures`, below):
 
 | | run | analysis | plots |
 | --- | --- | --- | --- |
@@ -188,11 +198,37 @@ own), `analysis` checks the results against limits (a table, printed and written
 | connectivity | `layz.lvs.run.lvs` (GDS), `board` (KiCad) | `layz.lvs.analysis.findings`, `parity` | KLayout markers (`lvs.lyrdb`) |
 | HyperLynx board | `layz.gds2hyp.convert.hyp` | | |
 | capacitance | `layz.pex.run.capacitance` | `layz.pex.analysis.coupling`, `totals` | `layz.pex.plots.matrix` |
-| E-field | `layz.field.run.field` | | cross-sections (PNG/PDF), VTK |
+| E-field | `layz.field.run.field` | | cross-sections (figures), VTK |
 | DC, SI, S-parameters | `layz.hyperlynx.run.dc`, `si`, `sparam`, `info` | `layz.hyperlynx.analysis.*` | `layz.hyperlynx.plots.*` |
 
 Each function's docstring documents its options. The markers open in KLayout over the GDS:
 `klayout design.gds -m results/.../drc.lyrdb`.
+
+### Figures: layz.figures
+
+Every plot is one description, a spec in FRIDA's figure notation (`frida_core.plot`: a `Plot`,
+or a `Figure` of panels), written three times by `layz.figures.write`:
+
+```
+eye__D1.json     the spec itself: the run's report draws it
+eye__D1.svg      for a page (frida_core.svg)
+eye__D1.pdf      for print (frida_core.mpl)
+```
+
+Both drawings have one look (a box frame, ticks inward, no grid, GNOME's Adwaita colours). A
+spec's values are in base SI units, the unit ending the label (`"Time (s)"`): the drawing picks
+the prefix (ns, mV). A new plot builds its spec and writes it the same way:
+
+```python
+from frida_core.plot import Plot
+from layz import figures
+
+spec = Plot(name="drop", title="Drop along the rail", x_label="Distance (m)", y_label="Drop (V)", x=distance, series={"/3V_1": drop})
+figures.write(spec, RESULTS / "dc" / "drop")      # drop.json, drop.svg, drop.pdf
+```
+
+`frida-core` is FRIDA's core package, without its flow, simulators or PDKs; pip installs it with
+layz (`pyproject.toml`).
 
 ### Design rules: layz.drc
 
@@ -294,8 +330,11 @@ project: VRMs, DC sinks, pin models made in the GUI) and run there:
 * `analysis.dc_drop`, `analysis.eyes`, `analysis.crosstalk`, `analysis.sparams`: checks of run
   folders against limits (drop per rail, eye height and width, crosstalk p-p, insertion and
   return loss), printed as a table and written as CSV.
-* `plots.plot_dc`, `plots.plot_si`, `plots.plot_sparam`: plots of run folders in the plot style
-  of `layz.plotstyle`. `setup.prepare()` finds HyperLynx and builds its writable overlay.
+* `plots.plot_dc`, `plots.plot_si`, `plots.plot_tdr`, `plots.plot_sparam`: figures of run
+  folders (`layz.figures`). DC: each pin's voltage and each via's current on the board, and per
+  layer the loss, the current density and the voltage drop from the VRM. SI: the eye with its
+  opening, waveforms, crosstalk; TDR over time and distance. `setup.prepare()` finds HyperLynx
+  and builds its writable overlay.
 
 Install, overlay and license come from `LAYZ_HYPERLYNX_HOME` (the `SDD_HOME` folder; found under
 `/eda/Siemens` otherwise), `LAYZ_HYPERLYNX_OVERLAY` and `MGLS_LICENSE_FILE`. How the API is
@@ -314,7 +353,7 @@ caps = pex.capacitance(LAYOUT, RESULTS / "pex", stack=STACK, ..., charges=True, 
 analysis.coupling(caps, max_coupling_fF=50.0, out=caps / "coupling.csv")
 plots.matrix(caps, caps)
 field.field(caps, voltages={"TOP": 1.0}, plane=None, ...)       # 3-D grid -> field.vtk
-field.field(caps, voltages={"TOP": 1.0}, plane="y=5000", ...)   # cross-section, PNG + VTK
+field.field(caps, voltages={"TOP": 1.0}, plane="y=5000", ...)   # cross-section, figure + VTK
 ```
 
 A conductor is any copper that touches or is joined by vias, named by net (KiCad), by GDS texts
