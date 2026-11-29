@@ -27,7 +27,7 @@ dependencies = [
     # FRIDA's core (the figure notation and its SVG/PDF renderers, the palette, tables, layout
     # drawings, the report) at one commit (of frida's pull request 26: its main's once that is merged).
     # The repository's archive, not its git URL: pip then fetches no git submodules.
-    "frida-core @ https://github.com/kcaisley/frida/archive/420d4938477150810a15d5960725e8eb8f80b77e.zip#subdirectory=frida_core",
+    "frida-core @ https://github.com/kcaisley/frida/archive/5dd69e2e9637df14ce77f46ce6de9ce886f42cc9.zip#subdirectory=frida_core",
     "pytest",              # layz doctor runs the test suite
 ]
 # KiCad's `pcbnew` module isn't on PyPI: it comes with the KiCad package, so install.sh makes the
