@@ -1,4 +1,4 @@
-"""A design's run as a report, in the format FRIDA's flows write theirs (frida_core.report): in the
+"""A design's run as a report, in the format FRIDA's flows write theirs (layz.report.page): in the
 run's folder, report.html (one page that needs nothing else: no script, nothing fetched, the
 browser's own fonts, its light or dark scheme) and report.md (the same as Markdown, its figures'
 SVG files in report/). Open the page in a browser as it is, from the file manager (a machine
@@ -18,12 +18,11 @@ import json
 import os
 from pathlib import Path
 
-from frida_core import layout as corelayout
-from frida_core import report as corereport
-from frida_core.report import Drawing, Report, Status, Step
-from frida_core.table import Table
-
 from layz import figures
+from layz.report import layout as corelayout
+from layz.report import page as corereport
+from layz.report.page import Drawing, Report, Status, Step
+from layz.report.table import Table
 from layz.web import drawing
 
 STATUS = {"ok": Status.OK, "warnings": Status.WARNINGS, "errors": Status.ERRORS, "failed": Status.FAILED, "skipped": Status.SKIPPED, "pending": Status.NOT_RUN}
@@ -127,7 +126,7 @@ def _views(name: str, about: str, b: dict, keys: list[str]) -> Drawing:
 
 def _marked(out: Path, name: str, source: dict | None, on_board: dict | None, keys: list[str], tables: list[Table]) -> Drawing | None:
     """A check's findings (the step's markers.json) marked on the layout they are on, and the
-    step's tables tied to the marks (``Table.link``; frida_core.pick): a table that lists the
+    step's tables tied to the marks (``Table.link``; layz.report.pick): a table that lists the
     findings one by one (a ``what`` column) by each finding's text, so that a row picks its own
     marks; a table of rules or kinds (its first column) by the rule, a row all of its marks."""
     if not (out / "markers.json").is_file():
@@ -263,7 +262,7 @@ def _fitted(table: Table) -> list[Table]:
     a row (the first, and the second where no numbers stand before it). The page would scroll a
     wider table inside its column, and on paper let it run under the figures. The ``pass`` column
     (not shown: a row that failed is coloured) goes with every part."""
-    from frida_core.table import shown
+    from layz.report.table import shown
 
     def width(column: str) -> float:
         cells = [shown(row.get(column)) for row in table.rows]

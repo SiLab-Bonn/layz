@@ -1,12 +1,12 @@
-"""layz's figures. Every plot is a spec in FRIDA's figure notation (frida_core.plot: a ``Plot``, or a
+"""layz's figures. Every plot is a spec in FRIDA's figure notation (layz.plot: a ``Plot``, or a
 ``Figure`` of panels), its values in base SI units with the unit ending its label ("Time (s)": the
 renderers pick the prefix), and is written here, three files from the one spec:
 
     <stem>.json   the spec itself (a run's report draws it: layz.web.report)
-    <stem>.svg    drawn for a page (frida_core.svg)
-    <stem>.pdf    drawn for print (frida_core.mpl)
+    <stem>.svg    drawn for a page (layz.plot.svg)
+    <stem>.pdf    drawn for print (layz.plot.mpl)
 
-    from frida_core.plot import Plot
+    from layz.plot import Plot
     from layz import figures
 
     spec = Plot(name="drop", title="Drop along the rail", x_label="Distance (m)", y_label="Drop (V)", x=d, series={"/3V_1": v})
@@ -22,8 +22,9 @@ import math
 from pathlib import Path
 
 import numpy as np
-from frida_core import plot
-from frida_core.plot import Figure, Plot
+
+from layz import plot
+from layz.plot import Figure, Plot
 
 
 def _plain(value):
@@ -44,7 +45,8 @@ def write(spec: Plot | Figure, stem: Path) -> list[Path]:
     """Write ``spec`` beside ``stem`` (a path without suffix; its name may hold dots) as .json,
     .svg and .pdf; their paths."""
     import matplotlib.pyplot as plt
-    from frida_core import mpl, svg
+
+    from layz.plot import mpl, svg
 
     stem = Path(stem)
     stem.parent.mkdir(parents=True, exist_ok=True)

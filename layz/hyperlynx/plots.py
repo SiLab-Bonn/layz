@@ -1,4 +1,4 @@
-"""Plots of HyperLynx run folders (layz.hyperlynx.run): each a figure spec (frida_core.plot), written
+"""Plots of HyperLynx run folders (layz.hyperlynx.run): each a figure spec (layz.plot), written
 through layz.figures as <stem>.json, .svg and .pdf. Each folder's job.json says what it holds;
 nothing here knows a design's net names.
 
@@ -22,10 +22,9 @@ import warnings
 from pathlib import Path
 
 import numpy as np
-from frida_core import axes
-from frida_core.plot import Figure, Heatmap, Note, Plot, Points, SecondAxis, Shape
 
 from layz import figures
+from layz.plot import Figure, Heatmap, Note, Plot, Points, SecondAxis, Shape, axes
 
 MM, IN = 1e3, 25.4
 

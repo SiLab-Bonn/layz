@@ -161,7 +161,7 @@ tool's own where it tags its lines, else read from the words. The run is recorde
 named) and `run.log` (the log).
 
 At its end every `layz run` writes the run's report next to them, in the format FRIDA's flows
-write theirs (`frida_core.report`), its path the run's last line:
+write theirs (`layz.report.page`), its path the run's last line:
 
 * `report.html`: one page that needs nothing else (no script, nothing fetched, the browser's own
   fonts, its light or dark scheme). Open it in a browser as it is, from a machine that mounts juno
@@ -212,13 +212,13 @@ Each function's docstring documents its options. The markers open in KLayout ove
 
 ### Figures: layz.figures
 
-Every plot is one description, a spec in FRIDA's figure notation (`frida_core.plot`: a `Plot`,
+Every plot is one description, a spec in FRIDA's figure notation (`layz.plot`: a `Plot`,
 or a `Figure` of panels), written three times by `layz.figures.write`:
 
 ```
 eye__D1.json     the spec itself: the run's report draws it
-eye__D1.svg      for a page (frida_core.svg)
-eye__D1.pdf      for print (frida_core.mpl)
+eye__D1.svg      for a page (layz.plot.svg)
+eye__D1.pdf      for print (layz.plot.mpl)
 ```
 
 Both drawings have one look (a box frame, ticks inward, no grid, GNOME's Adwaita colours). A
@@ -226,15 +226,15 @@ spec's values are in base SI units, the unit ending the label (`"Time (s)"`): th
 the prefix (ns, mV). A new plot builds its spec and writes it the same way:
 
 ```python
-from frida_core.plot import Plot
+from layz.plot import Plot
 from layz import figures
 
 spec = Plot(name="drop", title="Drop along the rail", x_label="Distance (m)", y_label="Drop (V)", x=distance, series={"/3V_1": drop})
 figures.write(spec, RESULTS / "dc" / "drop")      # drop.json, drop.svg, drop.pdf
 ```
 
-`frida-core` is FRIDA's core package, without its flow, simulators or PDKs; pip installs it with
-layz (`pyproject.toml`).
+`layz/plot` and `layz/report` are copies of FRIDA's drawing code (its `flow/plot` and `flow/report`),
+kept equal to it by `install/drawing.sh`; `layz/plot/SOURCE` names the commit copied.
 
 ### Design rules: layz.drc
 

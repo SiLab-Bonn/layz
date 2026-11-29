@@ -41,9 +41,9 @@ What comes from where (Debian, Ubuntu, AlmaLinux, macOS):
 
 - Python 3.12 to 3.15: where `python3` is older (3.9 on AlmaLinux 9), the newest one the system
   has; `LAYZ_PYTHON=/path/to/python3 ./install.sh` picks one yourself.
-- `frida-core`, FRIDA's core package (the figure notation and its SVG and PDF drawings, tables,
-  layout drawings, the report's format; no flow, simulator or PDK): pip fetches it with layz, from
-  the archive of FRIDA's repository that `pyproject.toml` names.
+- The drawing code (the figure notation and its SVG and PDF drawings, tables, layout drawings, the
+  report's format) is in layz itself: `layz/plot` and `layz/report`, copies of FRIDA's `flow/plot`
+  and `flow/report` (`install/drawing.sh` copies them and says whether they are still equal).
 - KiCad 10: layz's own, apart from any KiCad you have: KiCad's AppImage unpacked into
   `~/.local/share/layz` on Linux (KiCad.app on macOS), with a small environment on KiCad's own
   Python where layz runs the steps that need `pcbnew`. Nothing of it goes on your PATH.

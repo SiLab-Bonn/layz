@@ -82,12 +82,12 @@ def board_copper(pcb: Path) -> list[str]:
 
 
 def board_theme(copper: list[str], dark: bool) -> dict:
-    """A KiCad colour theme for a board's drawing in the report's palette (frida_core.palette,
+    """A KiCad colour theme for a board's drawing in the report's palette (layz.plot.palette,
     GNOME's Adwaita): each copper layer in the colour the report's own layout drawings give it
     (the bottom layer M1's, ..., the top one Mn's), for a light or a dark page; the outline in the
     page's ink, the silkscreen quiet. Every other colour is KiCad's own."""
-    from frida_core import palette
-    from frida_core.palette import Scheme
+    from layz.plot import palette
+    from layz.plot.palette import Scheme
 
     scheme = Scheme.DARK if dark else Scheme.LIGHT
     rgb = lambda colour: "rgb({}, {}, {})".format(*(int(colour[i : i + 2], 16) for i in (1, 3, 5)))

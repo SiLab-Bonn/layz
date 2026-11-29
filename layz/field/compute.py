@@ -362,10 +362,10 @@ def cross_section(run: Path, tris, sig, owner, volts, axis: int, value: float, t
     outlined over them with its name and voltage, the dielectrics' interfaces dashed; as a figure
     (section_<plane>_<window>.json, .svg, .pdf) and as VTK with field-line seeds. A window up to
     six times as wide as high is drawn to scale, a flatter one fills the frame."""
-    from frida_core.plot import Figure, Heatmap, Plot, Shape
     from matplotlib.path import Path as MPath
 
     from layz import figures
+    from layz.plot import Figure, Heatmap, Plot, Shape
 
     u_ax = 1 - axis
     an, un = "xy"[axis], "xy"[u_ax]
