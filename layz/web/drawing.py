@@ -155,11 +155,14 @@ def marked(boxes: list[dict], b: Board, listed: Collection[str] = ()) -> tuple[s
     return layout.top(b.geometry, marks=found, faded=True, standalone=False), layout.top(b.geometry, marks=found, faded=True), keys
 
 
-def kicad(light: Path, dark: Path | None, about: str) -> str:
+def kicad(light: Path, dark: Path | None, about: str, wide: bool = False) -> str:
     """KiCad's drawing of a sheet or board for a page: its light export, and its dark one where
     the page's scheme is dark (without one, the light one on a white ground); each an image inside
-    the page (no file beside it)."""
+    the page (no file beside it). ``wide``: for a step's wide part, where the page's "full size"
+    box shows a drawing at its own size behind a scroll bar (the page's rule names its own
+    drawings alone: this adds an image's)."""
     uri = lambda path: "data:image/svg+xml;base64," + base64.b64encode(Path(path).read_bytes()).decode()
+    full = "<style>.row > .wide:has(.full:checked) img { max-width: none; }</style>" if wide else ""
     if dark is None:  # drawn for a white page alone: it keeps one on a dark page
-        return f'<img class="paper" alt="{escape(about, quote=True)}" src="{uri(light)}">'
-    return f'<picture><source media="(prefers-color-scheme: dark)" srcset="{uri(dark)}"><img alt="{escape(about, quote=True)}" src="{uri(light)}"></picture>'
+        return f'{full}<img class="paper" alt="{escape(about, quote=True)}" src="{uri(light)}">'
+    return f'{full}<picture><source media="(prefers-color-scheme: dark)" srcset="{uri(dark)}"><img alt="{escape(about, quote=True)}" src="{uri(light)}"></picture>'

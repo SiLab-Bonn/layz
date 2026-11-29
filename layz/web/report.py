@@ -7,8 +7,8 @@ mounted over SFTP too).
 First a summary of the flow's steps (status, result, time), then each step as a row: at the left
 its tables (the CSVs it wrote, the board's facts and stack), at the right what it made: its
 figures (the specs layz.figures wrote), the layout from above and as solids, a check's findings
-marked on the layout (a row of the check's table picks its marks), KiCad's drawing of the
-schematic or board.
+marked on the layout (a row of the check's table picks its marks), KiCad's drawing of a board;
+under both, across the page, KiCad's drawing of the schematic.
 """
 
 from __future__ import annotations
@@ -65,6 +65,7 @@ def build(folder: Path) -> Report:
         out = folder / t["name"]
         tables: list[Table] = []
         shown: list = []
+        wide: list = []  # under both columns, across the page: a schematic's sheets
         if index == 0:  # setup: the inputs it named
             tables.append(_inputs(run, folder))
             if source:
@@ -72,7 +73,7 @@ def build(folder: Path) -> Report:
                 shown.append(_views("layout", "layout, from above", source, keys))
             elif Path(inputs.get("layout") or "").suffix == ".kicad_pcb":
                 shown += _kicad(Path(inputs["layout"]), folder, "board")
-            shown += _schematic(run, folder, tables)
+            wide += _schematic(run, folder, tables)
         if t["name"] == board_step:  # the board HyperLynx simulates; its stack where no layout showed it
             tables += [_facts(on_board, run)] + ([] if source else [_stack(on_board)]) + _counts(on_board)
             shown.append(_views("board", "board, from above", on_board, keys))
@@ -83,7 +84,7 @@ def build(folder: Path) -> Report:
         marked = _marked(out, t["name"], source, on_board, keys, tables)
         shown += [marked] if marked else []
         shown += _figures(out)
-        steps.append(Step(t["name"], STATUS.get(t["status"]), _result(t, own, folder), t.get("seconds"), tables, shown))
+        steps.append(Step(t["name"], STATUS.get(t["status"]), _result(t, own, folder), t.get("seconds"), tables, shown, wide))
     flow = _short(run.get("flow", ""), folder)
     return Report(title=folder.name, line=" · ".join(x for x in (flow, run.get("started", "")) if x), steps=steps, layers=tuple(keys))
 
@@ -210,7 +211,7 @@ def _kicad(src: Path, folder: Path, kind: str) -> list[Drawing]:
     for i, light in enumerate(pages["light"]):
         dark = pages["dark"][i] if i < len(pages["dark"]) else None
         about = f"{kind}: {light.stem}"
-        made.append(Drawing(f"kicad-{kind}-{light.stem}" if len(pages["light"]) > 1 else f"kicad-{kind}", about, drawing.kicad(light, dark, about), light.read_text(errors="replace")))
+        made.append(Drawing(f"kicad-{kind}-{light.stem}" if len(pages["light"]) > 1 else f"kicad-{kind}", about, drawing.kicad(light, dark, about, wide=kind == "schematic"), light.read_text(errors="replace")))
     return made
 
 
