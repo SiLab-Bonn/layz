@@ -172,14 +172,20 @@ The report starts with a summary of the flow's steps (status, result, time). The
 row, its tables at the left and what it made at the right (one column on a narrow page):
 
 * tables: the CSVs the step wrote (DRC rules, LVS findings, DC drop, eyes, ...); for `setup` the
-  inputs and the stack, for the board step the board's facts, trace widths and via sizes. A table
+  inputs and the stack, for the board step the board's facts, trace widths and via sizes. A row
+  that failed its check is red (the page shows no `pass` column; the CSV keeps it). A table
   wider than the column comes in parts; a long listing (every pin) stays in its CSV file.
 * figures: the step's plots, those of one kind together (the eyes of every pair, then the TDRs).
 * the layout from above and as solids, behind a switch: a GDS on its stack in `setup`, the board
   HyperLynx simulates in the board step. Copper counts from the bottom, Metal 1 to n (the stack
   table says which is which); a box per layer hides it.
-* DRC and LVS findings marked on the faded layout.
-* KiCad's drawing of the schematic, and of a KiCad board in the same colours as the layout.
+* DRC and LVS findings marked on the faded layout. A row of the check's table rings its marks
+  while the pointer is on it, after a click, or reached with the Tab key: a DRC rule all of its
+  violations, an LVS finding its own places; a mark tints its rows.
+* KiCad's drawing of a KiCad board, in the same colours as the layout.
+* under both, across the page: KiCad's drawing of the schematic (its box shows it at full size).
+
+The page prints from the browser as A4 sheets on their side, in the same two columns.
 
 `layz web`, from the repo, serves `results/` on port 8003 for a machine that cannot open the
 files themselves (on juno, `http://juno.physik.uni-bonn.de:8003/`): its first page lists the runs,
@@ -332,7 +338,8 @@ project: VRMs, DC sinks, pin models made in the GUI) and run there:
   return loss), printed as a table and written as CSV.
 * `plots.plot_dc`, `plots.plot_si`, `plots.plot_tdr`, `plots.plot_sparam`: figures of run
   folders (`layz.figures`). DC: each pin's voltage and each via's current on the board, and per
-  layer the loss, the current density and the voltage drop from the VRM. SI: the eye with its
+  layer the loss, the current density and the voltage drop from the VRM, each drawn inside the
+  outline of the layer's copper (the board from above, to scale). SI: the eye with its
   opening, waveforms, crosstalk; TDR over time and distance. `setup.prepare()` finds HyperLynx
   and builds its writable overlay.
 
