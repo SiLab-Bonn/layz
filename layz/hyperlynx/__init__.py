@@ -9,7 +9,7 @@ runs small scripts (``runner/``) with that Python:
                  write job.json, run a runner, collect its CSVs
     analysis.py  the results against limits
     runner/      the scripts HyperLynx's Python runs (stdlib + hyperlynx only)
-    plots.py     plots of a run folder, in the plot style of layz.plotstyle
+    plots.py     plots of a run folder: figure specs, written through layz.figures
 
 What the API needs, found by trying it (it has no documentation):
 

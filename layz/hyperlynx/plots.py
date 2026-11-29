@@ -1,25 +1,29 @@
-"""Plots of HyperLynx run folders (layz.hyperlynx.run), in layz.plotstyle (FRIDA's style). Each folder's job.json
-says what it holds; nothing here knows a design's net names.
+"""Plots of HyperLynx run folders (layz.hyperlynx.run): each a figure spec (frida_core.plot), written
+through layz.figures as <stem>.json, .svg and .pdf. Each folder's job.json says what it holds;
+nothing here knows a design's net names.
 
-    dc       pin voltages (supply nets | their reference nets), via currents, loss map
-             (with a return run among the folders: supply | return side by side)
+    dc       pin voltages and via currents (supply | return); per layer the loss, the current
+             density and the voltage drop from the VRM (with a return run: both sides)
     si       waveforms at each differential pin pair, the eye (eye mode), crosstalk (with
              aggressors: their waveforms over the victim's noise); several SI folders overlay
     sparam   |S| of each port pair; a 4-port P/N pair also as mixed-mode SDD21, SDD11, SCD21
+    tdr      impedance, reflection and voltage over time and distance, from the S-parameters
+
+The values are in base SI units (s, V, A, Hz, m), the unit ending each label: the renderers pick
+the prefix. A map's densities are per mm² (A/mm², W/mm²): no prefix fits a compound unit.
 """
 
 from __future__ import annotations
 
 import csv
 import json
+import warnings
 from pathlib import Path
 
-import matplotlib as mpl
-import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import LogNorm, Normalize
+from frida_core.plot import Figure, Heatmap, Marker, Note, Plot, Points, SecondAxis, Shape
 
-from layz.plotstyle import CURVE_COLORS, DENSITY_COLOR_MAP, GRID_MAJOR_COLOR, PLOT_STYLE, SPINE_COLOR, save_figure, style_grid, style_info_box
+from layz import figures
 
 MM, IN = 1e3, 25.4
 
@@ -103,163 +107,173 @@ def _loss(ports, volts: dict) -> float:
     return abs(sum(float(p["current_A"]) * (volts[p["net"]] - float(p["voltage_V"])) for p in ports if p["net"] in volts))
 
 
-@mpl.rc_context(PLOT_STYLE)
-def board_overlay(run: Path, out: Path, ret: Path | None = None) -> Path:
-    """A DC run's results for `layz web` to draw over the board, in the .hyp's coordinates (mm):
-    per layer and side (the supply run, the return run), the voltage drop from the VRM (mV,
-    layz.hyperlynx.drop), the current density (A/mm²) and which net each cell is; each pin's
-    voltage and current, each via's current. The grids go as base64 (float32, int16), row 0 at the
-    bottom."""
-    import base64
-    import json
+def _shown(panels: list[Plot], name: str, title: str) -> Plot | Figure:
+    """Panels as one figure, one above another over one x axis; a single panel as a plot of its own."""
+    if len(panels) == 1:
+        panel = panels[0]
+        panel.name, panel.title = name, f"{title}: {panel.title}" if title and panel.title else title or panel.title
+        return panel
+    return Figure(name=name, title=title, panels=panels, share_x=True)
 
-    from layz import log
-    from layz.hyperlynx import drop
 
-    b64 = lambda a, t: base64.b64encode(np.ascontiguousarray(a, dtype=t).tobytes()).decode()
-    nets, sides, layers, checks = [], {}, {}, {}
-    for r in [run] + ([ret] if ret else []):
-        side = "return" if r is ret else "supply"
-        m = drop.drop_map(r)
-        checks[side] = m["check"]
-        c = m["check"]
-        if c["pins"]:
-            errs = np.array([abs(me - hl) for hl, me, _ in m["pins"]]) * 1e3
-            log.info("layz", f"voltage-drop map ({side}): {c['pins']} sink pins, against HyperLynx's: median {np.median(errs):.1f} mV off, at most {errs.max():.0f} mV, of up to {c['max_drop_mV']:.0f} mV")
-        first = len(nets)
-        nets += [{"name": n, "side": side} for n in m["nets"]]
-        for lay, g in m["layers"].items():
-            ny, nx = g["drop"].shape
-            if not (g["net"] >= 0).any():
-                continue
-            net = np.where(g["net"] >= 0, g["net"] + first, -1)
-            layers.setdefault(lay, {})[side] = {"extent": m["extent"], "nx": nx, "ny": ny, "drop": b64(g["drop"] * 1e3, "<f4"), "J": b64(g["J"] / 1e6, "<f4"), "net": b64(net, "<i2")}
-        sides[side] = r.name
-    pins = []
-    for r in [run] + ([ret] if ret else []):
-        for p in _rows(r / "ports.csv"):
-            if p["x"]:
-                pins.append({"pin": p["pin"], "net": p["net"], "x": float(p["x"]) * MM, "y": float(p["y"]) * MM, "v": float(p["voltage_V"]), "i": float(p["current_A"]), "run": r.name})
-    vias = []
-    for r in [run] + ([ret] if ret else []):
-        for v in _rows(r / "vias.csv"):
-            if v.get("x1"):
-                vias.append({"net": v["net"], "x": float(v["x1"]) * MM, "y": float(v["y1"]) * MM, "i": abs(float(v["current_A"])), "run": r.name})
-    data = {"kind": "pi", "replaces": ["dc_current_density", "dc_loss_map", "dc_pin_voltage", "dc_via_current"], "nets": nets, "layers": layers, "check": checks, "pins": pins, "vias": vias}
-    path = out / "dc_board.overlay.json"
-    path.write_text(json.dumps(data))
-    return path
+def _digits(a, digits: int = 4) -> np.ndarray:
+    """An array to ``digits`` significant digits (a map's cells in a spec: what a colour shows)."""
+    a = np.asarray(a, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mag = 10.0 ** (digits - 1 - np.floor(np.log10(np.abs(a))))
+        return np.where(np.isfinite(a) & (a != 0), np.round(a * mag) / mag, a)
+
+
+def _thinned(x, y, value, cells: int = 1000) -> list[int]:
+    """Of points drawn as dots on a map, one per cell of a grid ``cells`` across its longer side
+    (the one with the highest value: dots closer than that cover each other), lowest value first,
+    so the highest are drawn last, on top."""
+    x, y, value = np.asarray(x, float), np.asarray(y, float), np.asarray(value, float)
+    if not len(x):
+        return []
+    step = max(np.ptp(x), np.ptp(y), 1e-12) / cells
+    cell = np.round((x - x.min()) / step).astype(np.int64) * (cells + 2) + np.round((y - y.min()) / step).astype(np.int64)
+    order = np.argsort(value, kind="stable")
+    kept = {int(c): int(k) for c, k in zip(cell[order], order)}  # the last of each cell: its highest
+    return sorted(kept.values(), key=lambda k: value[k])
 
 
 def plot_dc(run: Path, out: Path, ret: Path | None = None) -> list[Path]:
-    try:  # the results on the board, for the viewer
-        board_overlay(run, out, ret)
-    except Exception as e:  # noqa: BLE001
-        print(f"warning: no board overlay: {e}")
+    """A DC run's figures (``ret``: its return run, layz.hyperlynx.run.dc with return_from):
+    dc_pin_voltage and dc_via_current (each pin, each via, where it is on the board), and per layer
+    dc_loss_map, dc_current_density and dc_voltage_drop (the drop from the VRM,
+    layz.hyperlynx.drop)."""
     ports, vias = _rows(run / "ports.csv"), [c for c in _rows(run / "vias.csv") if c["x1"]]
     sup, ref = _sides(run)
     paths: list[Path] = []
 
-    fig, axes = plt.subplots(2, 1, figsize=(12.8, 4.6), sharex=True)
-    for ax, side, name in ((axes[0], sup, "Supply"), (axes[1], ref, "Return")):
-        ax.scatter([float(c["x1"]) * MM for c in vias if c["net"] in side], [float(c["y1"]) * MM for c in vias if c["net"] in side], s=1, color=GRID_MAJOR_COLOR, zorder=1)
+    panels = []
+    for side, name in ((sup, "Supply"), (ref, "Return")):
         pins = [p for p in ports if p["net"] in side and p["x"]]
         if not pins:
-            ax.set_visible(False)
             continue
-        v = np.array([float(p["voltage_V"]) for p in pins])
-        cmap = DENSITY_COLOR_MAP.reversed() if name == "Supply" else DENSITY_COLOR_MAP  # worst bright
-        sc = ax.scatter([float(p["x"]) * MM for p in pins], [float(p["y"]) * MM for p in pins], c=v * 1e3, cmap=cmap, s=22, edgecolors=SPINE_COLOR, linewidths=0.3, zorder=2)
-        fig.colorbar(sc, ax=ax, label="Pin voltage (mV)")
-        ax.set_aspect("equal")
-        ax.set_ylabel("y (mm)")
-        ax.set_title(f"{name} pins ({', '.join(sorted(side))}): {v.min() * 1e3:.1f} to {v.max() * 1e3:.1f} mV, loss {_loss(ports, side) * 1e3:.0f} mW (grey: vias)", fontsize=10)
-    axes[-1].set_xlabel("x (mm)")
-    paths += save_figure(fig, out / "dc_pin_voltage")
+        v = [float(p["voltage_V"]) for p in pins]
+        points = Points(x=[float(p["x"]) for p in pins], y=[float(p["y"]) for p in pins], values=v, value_label="Pin voltage (V)")
+        panels.append(_board_plot(name.lower(), f"{name} pins, {', '.join(sorted(side))}: {min(v):.4g} to {max(v):.4g} V, loss {_loss(ports, side):.3g} W", points))
+    if panels:
+        paths += figures.write(_shown(panels, "dc_pin_voltage", ""), out / "dc_pin_voltage")
 
     cur = np.array([abs(float(c["current_A"])) for c in vias])
     if len(cur) and cur.max() > 0:
-        norm = LogNorm(vmin=max(1e-6, cur[cur > 0].min()), vmax=cur.max())
-        fig, axes = plt.subplots(2, 1, figsize=(12.8, 4.6), sharex=True)
-        sc = None  # a side may have no vias (a board's return run of a supply without any)
-        for ax, side, name in ((axes[0], sup, "supply"), (axes[1], ref, "return")):
-            sel = sorted((k for k, c in enumerate(vias) if c["net"] in side), key=lambda k: cur[k])
-            if not sel:
-                ax.set_visible(False)
+        floor = max(1e-6, cur[cur > 0].min())  # a via without current: the scale's low end
+        panels = []
+        for side, name in ((sup, "supply"), (ref, "return")):
+            sel = [k for k, c in enumerate(vias) if c["net"] in side]
+            if not sel:  # a side may have no vias (a board's return run of a supply without any)
                 continue
-            sc = ax.scatter([float(vias[k]["x1"]) * MM for k in sel], [float(vias[k]["y1"]) * MM for k in sel], c=cur[sel], cmap=DENSITY_COLOR_MAP, norm=norm, s=5, linewidths=0)
-            ax.set_aspect("equal")
-            ax.set_ylabel("y (mm)")
-            ax.set_title(f"Via current, {name}: {len(sel)} vias, max {cur[sel].max() * 1e3:.0f} mA", fontsize=10)
-        axes[-1].set_xlabel("x (mm)")
-        if sc is not None:
-            fig.colorbar(sc, ax=axes, label="Via current (A)")
-        paths += save_figure(fig, out / "dc_via_current")
+            x, y = np.array([float(vias[k]["x1"]) for k in sel]), np.array([float(vias[k]["y1"]) for k in sel])
+            keep = _thinned(x, y, cur[sel])
+            points = Points(x=x[keep].tolist(), y=y[keep].tolist(), values=np.maximum(cur[sel][keep], floor).tolist(), value_label="Via current (A)", log=True)
+            panels.append(_board_plot(name, f"Via current, {name}: {len(sel)} vias, max {cur[sel].max():.3g} A", points))
+        if panels:
+            paths += figures.write(_shown(panels, "dc_via_current", ""), out / "dc_via_current")
 
-    maps = []
-    for f in sorted(run.glob("Thermal_*.txt")):
-        maps.append(("Supply", load_thermal(f), _loss(ports, sup)))
-    if ret is not None:
-        rports = _rows(ret / "ports.csv")
-        for f in sorted(ret.glob("Thermal_*.txt")):
-            maps.append(("Return", load_thermal(f), _loss(ports, ref)))
-        del rports
-    if maps:
-        paths += _plot_loss(maps, out)
-        paths += _plot_current([("Supply", current_density(run))] + ([("Return", current_density(ret))] if ret is not None else []), out)
+    runs = [("Supply", run, sup)] + ([("Return", ret, ref)] if ret is not None else [])
+    losses = [(side, load_thermal(f), _loss(ports, volts)) for side, r, volts in runs for f in sorted(r.glob("Thermal_*.txt"))]
+    if losses:
+        paths += _plot_loss(losses, out)
+        paths += _plot_current([(side, current_density(r)) for side, r, _ in runs], out)
+        try:
+            paths += _plot_drop([(side, r) for side, r, _ in runs], out)
+        except Exception as e:  # noqa: BLE001 (the drop map is layz's own estimate: the run's other figures stand without it)
+            print(f"warning: no voltage-drop map: {e}")
     return paths
 
 
-@mpl.rc_context(PLOT_STYLE)
+def _board_plot(name: str, title: str, points: Points) -> Plot:
+    """Points on a board from above, x and y in metres: to one scale, unless the points' extent is
+    a strip (longer than three times its width: to scale it would be a sliver of the frame)."""
+    w, h = (max(v) - min(v) for v in (points.x, points.y))
+    return Plot(name=name, title=title, x_label="x (m)", y_label="y (m)", x=[], series={}, points=[points], equal=max(w, h) <= 3 * min(w, h))
+
+
+def _bands(name: str, title: str, label: str, sides: list[tuple[str, dict[str, np.ndarray], list[float], dict[str, tuple[float, float]]]], log: bool = False) -> Plot | Figure:
+    """Maps per layer of a board as one figure: per side (the supply run, the return run) one plot,
+    its layers as bands one above another (the board's first layer on top), each band the board
+    from above over the run's extent, x in metres; one colour scale to a side. ``sides``: (its
+    title, {layer: grid, row 0 at the bottom}, extent [x0, x1, y0, y1] in mm, {layer: a place to
+    ring (x mm, y mm)}). A grid finer than 1000 cells across is drawn 1000 across, each cell the
+    highest of those it covers."""
+    panels = []
+    for side, grids, ext, ringed in sides:
+        layers = list(grids)[::-1]  # bands count from the bottom
+        ny, nx = next(iter(grids.values())).shape
+        k = -(-nx // 1000)  # cells joined across
+        if k > 1:
+            with np.errstate(all="ignore"), warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)  # a block without copper: NaN
+                grids = {lay: np.nanmax(np.pad(g, ((0, 0), (0, -nx % k)), constant_values=np.nan).reshape(ny, -1, k), axis=2) for lay, g in grids.items()}
+        across = next(iter(grids.values())).shape[1]
+        x = (ext[0] + (ext[1] - ext[0]) * np.minimum(np.arange(across + 1) * k, nx) / nx) / MM
+        y = np.concatenate([[-0.5]] + [j - 0.5 + (np.arange(ny) + 1) / ny for j in range(len(layers))])
+        z = np.vstack([grids[lay] for lay in layers])
+        turn = np.linspace(0, 2 * np.pi, 13)[:-1]  # a ring about 12 px across on the page
+        rx, ry = 0.013 * (ext[1] - ext[0]) / MM, 0.02 * len(layers)
+        rings = [Shape(x=(px / MM + rx * np.cos(turn)).tolist(), y=(layers.index(lay) - 0.5 + (py - ext[2]) / (ext[3] - ext[2]) + ry * np.sin(turn)).tolist()) for lay, (px, py) in ringed.items() if lay in grids]
+        heatmap = Heatmap(x=x.tolist(), y=y.tolist(), z=_digits(z).tolist(), label=label, log=log)
+        panels.append(Plot(name=side.split(":")[0].lower(), title=side, x_label="x (m)", y_label="Layer", x=[], series={}, y_labels=layers, heatmap=heatmap, shapes=rings, y_markers=[Marker(j + 0.5) for j in range(len(layers) - 1)]))
+    return _shown(panels, name, title)
+
+
 def _plot_current(maps, out: Path) -> list[Path]:
-    """Current density per layer (supply, return side by side), with the drop per mm it means."""
-    layers = []
-    for _, dens in maps:
-        layers += [n for n, (J, _, _) in dens.items() if np.isfinite(J).any() and np.nanmax(J) > 1e-3 * max(np.nanmax(a) for a, _, _ in dens.values() if np.isfinite(a).any()) and n not in layers]
-    vmax = max(np.nanmax(J) for _, dens in maps for n, (J, _, _) in dens.items() if n in layers) / MM**2
-    norm = Normalize(vmin=0, vmax=vmax)  # linear: where the current crowds
-    fig, axes = plt.subplots(len(layers), len(maps), figsize=(7.2 * len(maps), 1.25 * len(layers) + 1.0), sharex=True, sharey=True, squeeze=False)
-    for j, (side, dens) in enumerate(maps):
-        for i, lay in enumerate(layers):
-            ax = axes[i, j]
-            if lay not in dens or not np.isfinite(dens[lay][0]).any():
-                ax.set_title(f"{side}, {lay}: no copper", fontsize=10)
-                continue
-            J, rho, ext = dens[lay]
-            im = ax.imshow(J / MM**2, origin="lower", extent=ext, cmap=DENSITY_COLOR_MAP, norm=norm, aspect="equal", interpolation="nearest", rasterized=True)
+    """Current density per layer (dc_current_density), each layer's highest ringed: the layers
+    carrying at least a thousandth of the highest."""
+    top = max((np.nanmax(J) for _, dens in maps for J, _, _ in dens.values() if np.isfinite(J).any()), default=0.0)
+    sides = []
+    for side, dens in maps:
+        layers = [n for n, (J, _, _) in dens.items() if np.isfinite(J).any() and np.nanmax(J) > 1e-3 * top]
+        if not layers:
+            continue
+        ext = dens[layers[0]][2]
+        named = {}
+        for lay in layers:
+            J = dens[lay][0]
             k = np.unravel_index(np.nanargmax(J), J.shape)
-            x = ext[0] + (k[1] + 0.5) * (ext[1] - ext[0]) / J.shape[1]
-            y = ext[2] + (k[0] + 0.5) * (ext[3] - ext[2]) / J.shape[0]
-            ax.plot([x], [y], marker="o", markersize=6, markerfacecolor="none", markeredgecolor=SPINE_COLOR)
-            ax.set_title(f"{side}, {lay}: max {np.nanmax(J) / MM**2:.0f} A/mm², {rho * np.nanmax(J):.2f} mV/mm, at ({x:.1f}, {y:.1f}) mm", fontsize=10)
-            ax.set_xlabel("x (mm)" if i == len(layers) - 1 else "")
-            ax.set_ylabel("y (mm)" if j == 0 else "")
-    fig.colorbar(im, ax=axes, label="Current density (A/mm²); × ρ: drop per length")
-    return list(save_figure(fig, out / "dc_current_density"))
+            named[lay] = (ext[0] + (k[1] + 0.5) * (ext[1] - ext[0]) / J.shape[1], ext[2] + (k[0] + 0.5) * (ext[3] - ext[2]) / J.shape[0])
+        sides.append((side, {lay: dens[lay][0] / MM**2 for lay in layers}, ext, named))
+    return figures.write(_bands("dc_current_density", "Current density", "Current density (A/mm²)", sides), out / "dc_current_density") if sides else []
 
 
-@mpl.rc_context(PLOT_STYLE)
 def _plot_loss(maps, out: Path) -> list[Path]:
-    layers = []
-    for _, (g, _, _), _ in maps:
-        tot = sum(np.nansum(a) for a in g.values())
-        layers += [n for n, a in g.items() if np.nansum(a) > 1e-3 * tot and n not in layers]
-    vmax = max(np.nanmax(a / c) for _, (g, c, _), _ in maps for n, a in g.items() if n in layers)
-    norm = LogNorm(vmin=vmax * 1e-4, vmax=vmax)
-    fig, axes = plt.subplots(len(layers), len(maps), figsize=(7.2 * len(maps), 1.25 * len(layers) + 1.0), sharex=True, sharey=True, squeeze=False)
-    for j, (side, (g, cell, ext), exact) in enumerate(maps):
-        tot = sum(np.nansum(a) for a in g.values())
-        empty = [n for n, a in g.items() if n not in layers]
-        for i, lay in enumerate(layers):
-            ax, a = axes[i, j], g.get(lay)
-            if a is not None:
-                im = ax.imshow(np.where(a > 0, a / cell, np.nan), origin="lower", extent=ext, cmap=DENSITY_COLOR_MAP, norm=norm, aspect="equal", interpolation="nearest", rasterized=True)
-            note = f" (map total {tot * 1e3:.0f} mW, exact I·ΔV {exact * 1e3:.0f} mW)" if i == 0 else f" (no copper on {', '.join(empty)})" if i == len(layers) - 1 and empty else ""
-            ax.set_title(f"{side}, {lay}: {np.nansum(a) * 1e3 if a is not None else 0:.0f} mW{note}", fontsize=10)
-            ax.set_xlabel("x (mm)" if i == len(layers) - 1 else "")
-            ax.set_ylabel("y (mm)" if j == 0 else "")
-    fig.colorbar(im, ax=axes, label="Joule loss density (W/mm²)")
-    return list(save_figure(fig, out / "dc_loss_map"))
+    """Joule loss density per layer (dc_loss_map), over four decades below the highest: the layers
+    holding at least a thousandth of their run's loss."""
+    top = max(np.nanmax(a / cell) for _, (g, cell, _), _ in maps for a in g.values() if np.isfinite(a).any())
+    sides = []
+    for side, (g, cell, ext), exact in maps:
+        total = sum(np.nansum(a) for a in g.values())
+        layers = [n for n, a in g.items() if np.nansum(a) > 1e-3 * total]
+        if not layers:
+            continue
+        with np.errstate(invalid="ignore"):
+            grids = {lay: np.where(g[lay] > 0, np.maximum(g[lay] / cell, top * 1e-4), np.nan) for lay in layers}
+        sides.append((f"{side}: map total {total:.3g} W, I·ΔV {exact:.3g} W", grids, ext, {}))
+    return figures.write(_bands("dc_loss_map", "Joule loss density", "Loss density (W/mm²)", sides, log=True), out / "dc_loss_map") if sides else []
+
+
+def _plot_drop(runs: list[tuple[str, Path]], out: Path) -> list[Path]:
+    """The voltage drop from the VRM at every place of the copper (dc_voltage_drop;
+    layz.hyperlynx.drop: a supply run's drop from its VRM's voltage, a return run's rise from its
+    reference), per layer carrying current. Each run's sink pins check it against HyperLynx's
+    own pin voltages: said in the log."""
+    from layz import log
+    from layz.hyperlynx import drop
+
+    sides = []
+    for side, r in runs:
+        m = drop.drop_map(r)
+        c = m["check"]
+        if c["pins"]:
+            errs = np.array([abs(me - hl) for hl, me, _ in m["pins"]]) * 1e3
+            log.info("layz", f"voltage-drop map ({side.lower()}): {c['pins']} sink pins, against HyperLynx's: median {np.median(errs):.1f} mV off, at most {errs.max():.0f} mV, of up to {c['max_drop_mV']:.0f} mV")
+        grids = {lay: g["drop"] for lay, g in m["layers"].items() if np.isfinite(g["drop"]).any()}
+        if grids:
+            sides.append((f"{side}: {', '.join(m['nets'])}", grids, m["extent"], {}))
+    return figures.write(_bands("dc_voltage_drop", "Voltage drop from the VRM", "Voltage drop (V)", sides), out / "dc_voltage_drop") if sides else []
 
 
 # ------------------------------------------------------------------------------------------ SI
@@ -457,6 +471,7 @@ def run_ui(run: Path, t, v) -> float:
 
 
 def _label(run: Path) -> str:
+    """A run in a few words: its name, its line models, crosstalk, and the jitter put on it."""
     si = json.loads((run / "si.json").read_text())
     parts = ["real lines" if si.get("lossy") else "ideal lines"]
     if si.get("crosstalk"):
@@ -472,7 +487,7 @@ def _label(run: Path) -> str:
     if j.get("Distortion"):
         jit.append(f"duty-cycle distortion {j['Distortion'] * 1e12:.0f} ps")
     label = f"{run.name}: " + ", ".join(parts)
-    return label + ("\njitter " + ", ".join(jit) if jit else "")
+    return label + ("; jitter " + ", ".join(jit) if jit else "")
 
 
 def names_at(name: str, at: str | list[str] | None) -> bool:
@@ -481,116 +496,111 @@ def names_at(name: str, at: str | list[str] | None) -> bool:
 
 
 def _stem(kind: str, name: str | None) -> str:
-    """A figure's file name: its kind, and the pair (net) it is of: eye__D1 (`layz web` shows one
-    tab per kind, the pairs to pick from)."""
+    """A figure's file name: its kind, and the pair (net) it is of: eye__D1."""
     return f"{kind}__{name}" if name else kind
 
 
-@mpl.rc_context(PLOT_STYLE)
+def _eye_plot(run: Path, w: dict, ui: float, title: str, *, skip_ui: float, centre_window: float, edge_levels: tuple[float, float]) -> Plot:
+    """One eye: the waveform's joined-up trace folded into two unit intervals, as a map of how
+    often it passes each place (each eye centred at 1 UI, its crossings near 0.5 and 1.5), the
+    opening outlined (eye()'s hexagon) with its height and width inside; a waveform that carries
+    nothing (an unconnected pin, no driver) says so."""
+    t, v = wave(run / w["file"])
+    e = eye(t, v, ui, skip_ui=skip_ui, centre_window=centre_window, edge_levels=edge_levels)
+    span = max(abs(v).max(), 1e-3) * 1.1
+    nx, ny = 480, 300  # about a cell to a pixel of the page: the eye's traces, not boxes
+    td, vd = densify(t, v, dv=span / ny, dt=ui / (nx / 2))  # a point in every cell it crosses
+    keep = td > td[0] + skip_ui * ui
+    x = ((td[keep] - t[0]) / ui - e["centre"] + 1) % 2
+    hist, xe, ye = np.histogram2d(x, vd[keep], bins=(nx, ny), range=((0, 2), (-span, span)))
+    if not (hist > 0).any() or np.ptp(v) == 0:
+        return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[0.0, 2 * ui], series={}, y_range=(-span, span), notes=[Note(0.1 * ui, 0.0, "no signal")])
+    shapes, notes = [], []
+    if e["hexagon"]:
+        shapes.append(Shape(x=[(1 + p[0]) * ui for p in e["hexagon"]], y=[p[1] for p in e["hexagon"]]))
+        # the values inside the opening, from its top's left end at mid height
+        notes.append(Note((1 + e["hexagon"][1][0]) * ui, e["hexagon"][0][1], f"{e['height'] * 1e3:.0f} mV, {e['width'] * 1e9:.2f} ns ({e['width'] / ui:.2f} UI)"))
+    return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[], series={}, heatmap=Heatmap(x=(xe * ui).tolist(), y=ye.tolist(), z=hist.T.astype(int).tolist(), label="Samples", log=True), shapes=shapes, notes=notes)
+
+
 def plot_si(runs: list[Path], out: Path, *, at: str | list[str] | None, skip_ui: float, centre_window: float, edge_levels: tuple[float, float], settle: float, name: str | None = None) -> list[Path]:
-    """The eyes at the receiver (waveforms naming ``at``; None: every one), one per eye run, side by
-    side; crosstalk runs (those with aggressors) on their own; every run's waveforms, per pair.
+    """The eyes at the receiver (waveforms naming ``at``; None: every one), one per eye run;
+    crosstalk runs (those with aggressors) on their own; every run's waveforms, per pair.
     skip_ui, centre_window, edge_levels: as for eye(); settle: share of a crosstalk run's time
     left out as start-up. Written in that order: eye, crosstalk, waveforms."""
-    tag = name  # the pair the figures are of (the loops below use name for waveforms)
     paths: list[Path] = []
     # runs with aggressors (a quiet victim, another stimulus) get their own crosstalk plot
     signal = [r for r in runs if not json.loads((r / "si.json").read_text()).get("aggressors")]
     waves = {r: _diff_waves(r) for r in signal}
     names = [w["name"] for w in waves[signal[0]]] if signal else []
     if not names:
-        return paths + [p for r in runs for p in _plot_crosstalk(r, json.loads((r / "si.json").read_text()), out, settle, tag)]
+        return paths + [p for r in runs for p in _plot_crosstalk(r, json.loads((r / "si.json").read_text()), out, settle, name)]
 
     eyes = [r for r in signal if json.loads((r / "si.json").read_text()).get("mode") == "eye"]
     if eyes:
         first = eyes[0]
         here = [n for n in names if names_at(n, at)] or names
-        panels = [(r, name) for name in here for r in eyes]  # each eye run at the receiver, side by side
-        fig, axes = plt.subplots(1, len(panels), figsize=(max(7.2, 4.8 * len(panels)), 4.2), squeeze=False, sharex=True, sharey=True)
         t0, v0 = wave(first / waves[first][0]["file"])
         ui = run_ui(first, t0, v0)
-        mesh = None
-        for j, (r, name) in enumerate(panels):
-            w = next((w for w in waves[r] if w["name"] == name), None)
-            ax = axes[0, j]
-            if w is None:
-                ax.set_visible(False)
-                continue
-            t, v = wave(r / w["file"])
-            e = eye(t, v, ui, skip_ui=skip_ui, centre_window=centre_window, edge_levels=edge_levels)
-            span = max(abs(v).max(), 1e-3) * 1.1
-            nx, ny = 800, 480  # fine bins: the eye's traces, not boxes
-            td, vd = densify(t, v, dv=span / ny, dt=ui / (nx / 2))  # a point in every bin it crosses
-            keep = td > td[0] + skip_ui * ui
-            # each eye centred at 1 UI, its crossings near 0.5 and 1.5
-            x = ((td[keep] - t[0]) / ui - e["centre"] + 1) % 2
-            hist, xe, ye = np.histogram2d(x, vd[keep], bins=(nx, ny), range=((0, 2), (-span, span)))
-            if not (hist > 0).any() or np.ptp(v) == 0:  # no signal there (an unconnected pin, no driver)
-                ax.text(0.5, 0.5, f"{name}: no signal", transform=ax.transAxes, ha="center", va="center")
-                ax.set_title(_label(r) + ("" if len(here) == 1 else f", {name}"), fontsize=9)
-                continue
-            mesh = ax.pcolormesh(xe, ye, np.ma.masked_less_equal(hist.T, 0), cmap=DENSITY_COLOR_MAP, norm=LogNorm(), shading="flat", rasterized=True)
-            if e["hexagon"]:
-                hx = [1 + p[0] for p in e["hexagon"]] + [1 + e["hexagon"][0][0]]
-                hy = [p[1] for p in e["hexagon"]] + [e["hexagon"][0][1]]
-                ax.plot(hx, hy, color=SPINE_COLOR, lw=1.0, linestyle="--")  # the opening, outlined
-                # the values inside the opening, at its middle
-                cx = float(np.mean(hx[1:3] + hx[4:6]))  # the middle of the flat edges
-                cy = 0.5 * (max(hy) + min(hy))
-                ax.text(cx, cy, f"height {e['height'] * 1e3:.0f} mV\nwidth {e['width'] * 1e9:.2f} ns\n= {e['width'] / ui:.2f} UI\nrise {e['rise'] * 1e12:.0f} ps\nfall {e['fall'] * 1e12:.0f} ps\n({edge_levels[0]:.0%}-{edge_levels[1]:.0%})", ha="center", va="center", fontsize=7, color=SPINE_COLOR, linespacing=1.4)
-            ax.set_xlim(0, 2)
-            ax.set_title(_label(r) + ("" if len(here) == 1 else f", {name}"), fontsize=9)
-            ax.set_xlabel(f"Time (UI, {ui * 1e9:.3g} ns, {1 / ui / 1e6:.0f} Mb/s)")
-            ax.set_ylabel("V (V)")
-        if mesh is not None:
-            fig.colorbar(mesh, ax=axes, label="Samples")
-        if len(here) == 1:
-            fig.suptitle(f"Eye at {here[0]}", fontsize=10)
-        paths += save_figure(fig, out / _stem("eye", tag))
+        # each eye run at the receiver: a panel names what tells it from the others (its waveform,
+        # its run), the figure's title the rest
+        panels = []
+        for wave_name in here:
+            for r in eyes:
+                w = next((w for w in waves[r] if w["name"] == wave_name), None)
+                if w is not None:
+                    own = ([wave_name] if len(here) > 1 else []) + ([r.name] if len(eyes) > 1 else [])
+                    panels.append(_eye_plot(r, w, ui, ", ".join(own), skip_ui=skip_ui, centre_window=centre_window, edge_levels=edge_levels))
+        if panels:
+            shared = ([f"at {here[0]}"] if len(here) == 1 else []) + [f"{1 / ui / 1e6:.0f} Mb/s"] + ([_label(eyes[0])] if len(eyes) == 1 else [])
+            title = f"{'Eye' if len(panels) == 1 else 'Eyes'} {', '.join(shared)}"
+            spec = _shown(panels, _stem("eye", name), title) if len(panels) == 1 else Figure(name=_stem("eye", name), title=title, panels=panels, columns=2 if len(panels) > 2 else 1, share_x=True, share_y=True)
+            paths += figures.write(spec, out / _stem("eye", name))
 
     for r in runs:
         si = json.loads((r / "si.json").read_text())
         if si.get("aggressors"):
-            paths += _plot_crosstalk(r, si, out, settle, tag)
-    fig, axes = plt.subplots(len(names), 1, figsize=(9.6, 2.6 * len(names) + 0.6), sharex=True, squeeze=False)
-    for ax, name in zip(axes[:, 0], names):
-        for (r, ws), c in zip(waves.items(), CURVE_COLORS):
-            w = next((w for w in ws if w["name"] == name), None)
+            paths += _plot_crosstalk(r, si, out, settle, name)
+    panels = []
+    for wave_name in names:
+        t, series = None, {}
+        for r, ws in waves.items():
+            w = next((w for w in ws if w["name"] == wave_name), None)
             if w is None:
                 continue
-            t, v = wave(r / w["file"])
-            m = t < min(t[-1], t[0] + 150e-9 + (t[-1] - t[0]) * 0.1)
-            ax.plot(t[m] * 1e9, v[m], color=c, label=_label(r))
-        ax.set_title(name, fontsize=10)
-        ax.set_ylabel("V (V)")
-        style_grid(ax)
-    axes[0, 0].legend(loc="upper right", fontsize=8)
-    axes[-1, 0].set_xlabel("Time (ns)")
-    paths += save_figure(fig, out / _stem("waveforms", tag))
+            tr, v = wave(r / w["file"])
+            m = tr < min(tr[-1], tr[0] + 150e-9 + (tr[-1] - tr[0]) * 0.1)  # the first 150 ns and a tenth of the run
+            if t is None:
+                t = tr[m]
+            series[_label(r)] = np.interp(t, tr[m], v[m], left=np.nan, right=np.nan).tolist()  # on the first run's times
+        if t is not None:
+            panels.append(Plot(name=wave_name, title=wave_name, x_label="Time (s)", y_label="Voltage (V)", x=t.tolist(), series=series))
+    if panels:
+        only = _label(next(iter(waves))) if len(waves) == 1 else ""
+        paths += figures.write(Figure(name=_stem("waveforms", name), title=f"Waveforms, {only}" if only else "Waveforms", panels=panels, share_x=True), out / _stem("waveforms", name))
     return paths
 
 
-@mpl.rc_context(PLOT_STYLE)
 def _plot_crosstalk(run: Path, si: dict, out: Path, settle: float, name: str | None = None) -> list[Path]:
-    fig, axes = plt.subplots(2, 1, figsize=(9.6, 6.0), sharex=True)
-    for g, c in zip(si["aggressors"], CURVE_COLORS[2:]):
+    """A crosstalk run: its aggressors' waveforms over the victim's noise (its last differential
+    waveform, about its median after the first ``settle`` share of the run)."""
+    t, series = None, {}
+    for g in si["aggressors"]:
         stem = g["driver"].replace(".", "-")
         w = next((w for w in si["waves"] if w["name"] in (f"V({stem})", g["driver"])), None)
         if w:
-            t, v = wave(run / w["file"])
-            axes[0].plot(t * 1e9, v, color=c, label=f"aggressor {g['driver']}")
-    axes[0].set_ylabel("Aggressor (V)")
-    axes[0].legend(loc="upper right")
+            ta, v = wave(run / w["file"])
+            if t is None:
+                t = ta
+            series[f"aggressor {g['driver']}"] = np.interp(t, ta, v, left=np.nan, right=np.nan).tolist()  # on the first one's times
     victim = _diff_waves(run)[-1]
-    t, v = wave(run / victim["file"])
-    k = t > t[0] + settle * (t[-1] - t[0])
-    axes[1].plot(t * 1e9, (v - np.median(v[k])) * 1e3, color=CURVE_COLORS[1])
-    axes[1].set_title(f"{victim['name']}" + (f" (drivers {', '.join(f'{p} {s}' for p, s in si['driver_states'].items())})" if si.get("driver_states") else "") + f": {np.ptp(v[k]) * 1e3:.0f} mV p-p, {v[k].std() * 1e3:.0f} mV rms", fontsize=10)
-    axes[1].set_ylabel("Victim noise (mV)")
-    axes[1].set_xlabel("Time (ns)")
-    for ax in axes:
-        style_grid(ax)
-    return list(save_figure(fig, out / _stem("crosstalk" if run.name == "crosstalk" else f"crosstalk_{run.name}", name)))
+    tv, v = wave(run / victim["file"])
+    k = tv > tv[0] + settle * (tv[-1] - tv[0])
+    states = f" (drivers {', '.join(f'{p} {s}' for p, s in si['driver_states'].items())})" if si.get("driver_states") else ""
+    panels = [Plot(name="aggressors", title="", x_label="Time (s)", y_label="Aggressor (V)", x=t.tolist(), series=series)] if t is not None else []
+    panels.append(Plot(name="victim", title=f"{victim['name']}{states}: {np.ptp(v[k]) * 1e3:.0f} mV p-p, {v[k].std() * 1e3:.0f} mV rms", x_label="Time (s)", y_label="Victim noise (V)", x=tv.tolist(), series={victim["name"]: (v - np.median(v[k])).tolist()}))
+    stem = _stem("crosstalk" if run.name == "crosstalk" else f"crosstalk_{run.name}", name)
+    return figures.write(Figure(name=stem, title="Crosstalk", panels=panels, share_x=True), out / stem)
 
 
 # ------------------------------------------------------------------------------------- S-parameters
@@ -662,51 +672,33 @@ def tdr(run: Path, *, rise_ps: float, er_eff: float) -> dict:
     return out
 
 
-@mpl.rc_context(PLOT_STYLE)
 def plot_tdr(run: Path, out: Path, *, rise_ps: float, er_eff: float, name: str | None = None) -> list[Path]:
     """TDR (tdr()): impedance, reflection coefficient and voltage over time (bottom) and distance
-    (top), every port and pair."""
+    (top: half the way a round trip covers), every port and pair."""
     r = tdr(run, rise_ps=rise_ps, er_eff=er_eff)
-    fig, axes = plt.subplots(3, 1, figsize=(9.6, 8.4), sharex=True)
-    for (label, tr), c in zip(r["traces"].items(), CURVE_COLORS):
-        axes[0].plot(tr["t"] * 1e9, tr["Z"], color=c, label=label)
-        axes[1].plot(tr["t"] * 1e9, tr["rho"], color=c, label=label)
-        axes[2].plot(tr["t"] * 1e9, tr["V"], color=c, label=label)
-    for ax, lab in zip(axes, ("Z (ohm)", "Reflection coefficient rho", "TDR voltage (V)")):
-        ax.set_ylabel(lab)
-        style_grid(ax)
-    axes[0].set_title(f"TDR, {r['rise_ps']:.0f} ps step (one-way delay {r['delay_s'] * 1e9:.2f} ns)", fontsize=10)
-    axes[0].legend(loc="upper right", fontsize=8)
-    axes[-1].set_xlabel("Time (ns)")
-    mm_per_ns = r["v"] / 2 * 1e-9 * 1e3  # round trip: half the distance
-    for ax in axes:
-        sec = ax.secondary_xaxis("top", functions=(lambda t, k=mm_per_ns: t * k, lambda d, k=mm_per_ns: d / k))
-        sec.set_xlabel("Distance (mm)" if ax is axes[0] else "")
-    return list(save_figure(fig, out / _stem("tdr", name)))
+    own = next(iter(r["traces"].values()))["t"]  # every trace on the same times
+    # a short line's few time steps joined up to 200 points: drawn as curves, like a long line's
+    t = own if len(own) > 100 else np.linspace(own[0], own[-1], 201)
+    panels = [Plot(name=key, title="", x_label="Time (s)", y_label=label, x=t.tolist(), series={trace: np.interp(t, own, tr[key]).tolist() for trace, tr in r["traces"].items()}) for key, label in (("Z", "Impedance (Ω)"), ("rho", "Reflection coefficient"), ("V", "TDR voltage (V)"))]
+    panels[0].x2 = SecondAxis("Distance (m)", r["v"] / 2)
+    stem = _stem("tdr", name)
+    return figures.write(Figure(name=stem, title=f"TDR, {r['rise_ps']:.0f} ps step, one-way delay {r['delay_s'] * 1e9:.2f} ns", panels=panels, share_x=True), out / stem)
 
 
-@mpl.rc_context(PLOT_STYLE)
 def plot_sparam(run: Path, out: Path, name: str | None = None) -> list[Path]:
+    """|S| over frequency: a 4-port P/N pair's mixed-mode insertion and return loss and its mode
+    conversion, else every port pair; the largest singular value (above 1: not passive) in the
+    title."""
     info = json.loads((run / "sparam.json").read_text())
     f, S = read_touchstone(run / info["file"])
     pins, n = info["pins"], S.shape[1]
     db = lambda x: 20 * np.log10(np.abs(x) + 1e-30)
-    fig, ax = plt.subplots()
     if n == 4:  # ports 1,2 at one end, 3,4 at the other, P before N
         M = np.array([[1, -1, 0, 0], [0, 0, 1, -1], [1, 1, 0, 0], [0, 0, 1, 1]]) / np.sqrt(2)
         Smm = M @ S @ M.T
         curves = [("SDD21, insertion", Smm[:, 1, 0]), ("SDD11, return", Smm[:, 0, 0]), ("SCD21, diff to common", Smm[:, 3, 0])]
     else:
         curves = [(f"S{i + 1}{j + 1} ({pins[i]} <- {pins[j]})", S[:, i, j]) for i in range(n) for j in range(i + 1)]
-    for (lab, s), c in zip(curves, CURVE_COLORS):
-        ax.semilogx(f, db(s), color=c, label=lab)
-    ax.set_xlabel("Frequency (Hz)")
-    ax.set_ylabel("Magnitude (dB)")
-    ax.set_title(f"S-parameters {', '.join(pins)}" + (" (lossy)" if info.get("lossy") else " (lossless)"))
-    style_grid(ax)
-    ax.legend(loc="lower left", fontsize=8)
-    style_info_box(ax, [f"max singular value {np.linalg.svd(S, compute_uv=False).max():.3f}"], location="lower right")
-    return list(save_figure(fig, out / _stem("sparams", name)))
-
-
-# ------------------------------------------------------------------------------------------ all
+    stem = _stem("sparams", name)
+    title = f"S-parameters {', '.join(pins)}, {'lossy' if info.get('lossy') else 'lossless'}, max singular value {np.linalg.svd(S, compute_uv=False).max():.3f}"
+    return figures.write(Plot(name=stem, title=title, x_label="Frequency (Hz)", y_label="Magnitude (dB)", x=f.tolist(), series={label: db(s).tolist() for label, s in curves}, x_log=True), out / stem)
