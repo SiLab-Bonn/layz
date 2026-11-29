@@ -21,12 +21,16 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 from frida_core import plot
 from frida_core.plot import Figure, Plot
 
 
 def _plain(value):
-    """A spec's values as JSON holds them: a number that is none (NaN, infinite) null."""
+    """A spec's values as JSON holds them: a number that is none (NaN, infinite) null, a numpy
+    scalar the Python number it holds."""
+    if isinstance(value, np.generic):
+        value = value.item()
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, dict):

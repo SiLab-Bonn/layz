@@ -383,6 +383,10 @@ def test_figures_write_and_read(tmp_path):
     assert figures.is_spec(paths[0]) and paths[1].read_text().startswith("<svg") and "<script" not in paths[1].read_text()
     (tmp_path / "job.json").write_text(json.dumps({"kind": "dc", "name": "x"}))
     assert not figures.is_spec(tmp_path / "job.json") and not figures.is_spec(paths[1])
+    import numpy as np
+
+    scalars = Plot(name="np", title="", x_label="x (m)", y_label="y (m)", x=[np.float64(0.0), np.float64(1.0)], series={"a": [np.int64(1), np.float32(2.0)]}, equal=np.bool_(True))
+    assert json.loads(figures.write(scalars, tmp_path / "np")[0].read_text())["equal"] is True  # numpy's scalars: plain numbers in the JSON
 
 
 def test_pex_matrix_plot(tmp_path):
