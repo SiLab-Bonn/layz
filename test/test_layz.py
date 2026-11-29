@@ -129,7 +129,7 @@ def test_pex_and_field_api(tmp_path):
     assert [p.name for p in plots.matrix(caps, caps)] == ["capacitance_matrix.json", "capacitance_matrix.svg", "capacitance_matrix.pdf"]
     top = next(n for n in analysis.matrix(caps)[0] if n.startswith("TOP"))
     field.field(caps, voltages={top: 1.0}, plane="y=500", window=(400.0, 1100.0, -5.0, 20.0), res=40, seeds=5, points=2000, box=None, z_stretch=None, threads=2, probes=[])
-    assert (caps / "section_y500_window.png").exists() and (caps / "section_y500_window.pdf").exists()
+    assert all((caps / f"section_y500_window{suffix}").exists() for suffix in (".json", ".svg", ".pdf", ".vtk"))
 
 
 def test_drc_and_lvs_api(tmp_path):

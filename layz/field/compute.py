@@ -15,7 +15,8 @@ set of conductor voltages is a superposition of these columns.
 Writes into the run directory:
     field.vtk     E (V/m), |E|, Ez, phi on a 3-D grid: ParaView -> Slice / Glyph / Stream Tracer
     panels.vtk    the refined panels with their charge density, conductor/dielectric id
-    field.html    interactive preview: conductors + |E| on cut planes (open in a browser)
+    section_*     a plane's cross-section: the potential and |E| as a figure (a spec written
+                  through layz.figures: .json, .svg, .pdf) and as VTK, with field-line seeds
 
 Called from a flow's targets as layz.field.run.field(run, voltages={"TOP": 1.0, "BOT": 0.0}, ...).
 """
@@ -181,47 +182,6 @@ def write_vtk_panels(path: Path, tris, sig, owner) -> None:
         np.savetxt(f, ids, fmt="%d")
 
 
-def write_html(path: Path, title: str, info: str, zs: float, unit: str, scale: float, conductors: list, dielectrics: list, planes: list) -> None:
-    """Self-contained plotly page (plotly.js inlined, works offline).
-
-    conductors: [(label, triangles)], dielectrics: [(εr, triangles)], planes: [(label, X, Y, Z, |E|
-    scaled, visible)]. Geometry in µm; z is multiplied by zs here. (Field lines: ParaView, on a
-    --plane section; see paraview/section.py.)"""
-    import plotly.graph_objects as go
-
-    bg, fg, grid = "#0d1117", "#c9d1d9", "#30363d"
-    fig = go.Figure()
-
-    def mesh(tris, **kw):
-        v = tris.reshape(-1, 3).copy()
-        v[:, 2] *= zs
-        k = np.arange(len(v)).reshape(-1, 3)
-        return go.Mesh3d(x=v[:, 0], y=v[:, 1], z=v[:, 2], i=k[:, 0], j=k[:, 1], k=k[:, 2], **kw)
-
-    # dielectrics: translucent, greener for higher εr (FR4 > solder mask)
-    ks = sorted({k for k, _ in dielectrics})
-    for n, (k, tris) in enumerate(sorted(dielectrics, key=lambda d: d[0])):
-        frac = 0.0 if len(ks) == 1 else ks.index(k) / (len(ks) - 1)
-        color = f"rgb({int(60 - 20 * frac)},{int(140 + 40 * frac)},{int(90 - 20 * frac)})"
-        fig.add_trace(mesh(tris, color=color, opacity=0.10 + 0.06 * frac, flatshading=True, name="dielectrics", legendgroup="diel", showlegend=(n == 0), hovertemplate=f"dielectric εr={k:g}<extra></extra>", lighting=dict(ambient=0.8, diffuse=0.3, specular=0.0)))
-    for label, tris in conductors:
-        fig.add_trace(mesh(tris, color="#d08a4a", opacity=1.0, flatshading=True, name=label, hovertemplate=f"{label}<extra></extra>", lighting=dict(ambient=0.45, diffuse=0.8, specular=0.6, roughness=0.35), lightposition=dict(x=2000, y=-5000, z=8000)))
-
-    vals = np.concatenate([p[4][np.isfinite(p[4])].ravel() for p in planes])
-    vmax = float(np.nanpercentile(vals, 99.5))
-    for j, (label, X, Y, Z, C, visible) in enumerate(planes):
-        fig.add_trace(go.Surface(x=X, y=Y, z=Z * zs, surfacecolor=C, colorscale="Turbo", cmin=0, cmax=vmax, name=label, showlegend=True, visible=True if visible else "legendonly", opacity=0.92, showscale=(j == 0), colorbar=dict(title=dict(text=f"|E| ({unit})", font=dict(color=fg)), tickfont=dict(color=fg), x=1.0, len=0.75, outlinewidth=0), lighting=dict(ambient=1.0, diffuse=0.0, specular=0.0), hovertemplate=f"{label}<br>x=%{{x:.0f}} y=%{{y:.0f}} µm<br>|E|=%{{surfacecolor:.3g}} {unit}<extra></extra>"))
-    axis = dict(color=fg, gridcolor=grid, zerolinecolor=grid, showbackground=False, title_font=dict(size=12))
-    zaxis = dict(axis, tickvals=None, title=f"z (µm) ×{zs:.3g}" if zs != 1 else "z (µm)")
-    if zs != 1:  # label the stretched axis in real µm
-        zmin = min(float(np.nanmin(p[3])) for p in planes)
-        zmax = max(float(np.nanmax(p[3])) for p in planes)
-        ticks = np.linspace(zmin, zmax, 5)
-        zaxis.update(tickvals=ticks * zs, ticktext=[f"{t:.0f}" for t in ticks])
-    fig.update_layout(template="plotly_dark", paper_bgcolor=bg, font=dict(color=fg), title=dict(text=f"{title}<br><sup>{info}</sup>", x=0.02), scene=dict(xaxis=dict(axis, title="x (µm)"), yaxis=dict(axis, title="y (µm)"), zaxis=zaxis, aspectmode="data", bgcolor=bg, camera=dict(eye=dict(x=0.25, y=-1.55, z=0.55), up=dict(x=0, y=0, z=1))), legend=dict(itemclick="toggle", x=0.01, y=0.92, bgcolor="rgba(13,17,23,0.6)", font=dict(color=fg)), margin=dict(l=0, r=0, t=70, b=0))
-    fig.write_html(str(path), include_plotlyjs=True, full_html=True, config=dict(displaylogo=False, toImageButtonOptions=dict(scale=2)))
-
-
 # --------------------------------------------------------------------------- cross-section
 
 
@@ -245,8 +205,9 @@ def plane_segments(tris: np.ndarray, axis: int, value: float) -> np.ndarray:
     return np.array(segs).reshape(-1, 2, 2)
 
 
-def chain(segs: np.ndarray, tol: float = 1e-3) -> list[np.ndarray]:
-    """Join segments sharing end points into closed polygons (conductor cross-sections)."""
+def chain(segs: np.ndarray, tol: float = 1e-3, least: int = 4) -> list[np.ndarray]:
+    """Join segments sharing end points into closed polygons (conductor cross-sections), those of
+    at least ``least`` points (2: open runs too, a dielectric interface's line)."""
     key = lambda p: (round(p[0] / tol), round(p[1] / tol))
     adj: dict = {}
     for k, (a, b) in enumerate(segs):
@@ -268,7 +229,7 @@ def chain(segs: np.ndarray, tol: float = 1e-3) -> list[np.ndarray]:
             used[k] = True
             cur = segs[k][e]
             poly.append(cur)
-        if len(poly) >= 4:
+        if len(poly) >= least:
             polys.append(np.array(poly))
     return polys
 
@@ -358,35 +319,64 @@ def write_vtk_seeds(path: Path, axis: int, value: float, seeds: np.ndarray) -> N
         np.savetxt(f, np.column_stack([np.ones(k, int), np.arange(k)]), fmt="%d")
 
 
-def cross_section(run: Path, tris, sig, owner, volts, axis: int, value: float, threads: int, windows: list[tuple[str, tuple[float, float, float, float]]], res: int, n_seeds: int = 60) -> None:
-    import matplotlib as mpl
+def _outlines(polys: list[np.ndarray], window: tuple[float, float, float, float], closed: bool) -> list[tuple[list[float], list[float]]]:
+    """Outlines cut to a window (u0, u1, z0, z1), each as a ring's (u, z) corners: a conductor's
+    section (``closed``), or a line (a dielectric interface), there and back so that closing it
+    adds nothing."""
+    import shapely
 
-    mpl.use("Agg")
+    u0, u1, z0, z1 = window
+    frame = shapely.box(u0, z0, u1, z1)
+    rings = []
+    for poly in polys:
+        tol = 1e-6 * max(u1 - u0, z1 - z0)  # the points along a straight side: its two ends
+        if closed and len(poly) >= 4:
+            cut = shapely.Polygon(poly).buffer(0).simplify(tol).intersection(frame)
+            parts = [g.exterior for g in getattr(cut, "geoms", [cut]) if g.geom_type == "Polygon" and not g.is_empty]
+        else:
+            cut = shapely.LineString(poly).simplify(tol).intersection(frame)
+            parts = [g for g in getattr(cut, "geoms", [cut]) if g.geom_type == "LineString" and not g.is_empty]
+        for part in parts:
+            xy = list(part.coords)
+            xy = xy[:-1] if closed else xy + xy[-2:0:-1]
+            rings.append(([x for x, _ in xy], [z for _, z in xy]))
+    return rings
+
+
+def _from_top(x: list[float], z: list[float]) -> tuple[list[float], list[float]]:
+    """A ring's corners from the middle of its top side on (a shape's label stands over its first
+    highest corner: so over the middle of a conductor's top, not over one end)."""
+    top = max(z)
+    level = [i for i in range(len(z)) if top - z[i] <= 1e-6 * max(max(x) - min(x), top - min(z))]  # flat within the mesh's rounding
+    mid = (min(x[i] for i in level) + max(x[i] for i in level)) / 2
+    for i in level:
+        j = (i + 1) % len(x)
+        if j in level and min(x[i], x[j]) <= mid <= max(x[i], x[j]) and x[i] != x[j]:
+            return [mid, *x[j:], *x[:j]], [top, *z[j:], *z[:j]]
+    return x, z
+
+
+def cross_section(run: Path, tris, sig, owner, volts, axis: int, value: float, threads: int, windows: list[tuple[str, tuple[float, float, float, float]]], res: int, n_seeds: int = 60) -> None:
+    """A plane's cross-section, per window: the potential over the in-plane |E| (clipped at its
+    99.5th percentile: the corners' peaks would take the whole scale), each conductor's section
+    outlined over them with its name and voltage, the dielectrics' interfaces dashed; as a figure
+    (section_<plane>_<window>.json, .svg, .pdf) and as VTK with field-line seeds. A window up to
+    three times as wide as high is drawn to scale, a flatter one fills the frame."""
+    from frida_core.plot import Figure, Heatmap, Plot, Shape
     from matplotlib.path import Path as MPath
 
-    from layz.plotstyle import PLOT_STYLE
-
-    with mpl.rc_context(PLOT_STYLE):
-        _cross_section(run, tris, sig, owner, volts, axis, value, threads, windows, res, n_seeds, MPath)
-
-
-def _cross_section(run, tris, sig, owner, volts, axis, value, threads, windows, res, n_seeds, MPath) -> None:
-    import matplotlib.pyplot as plt
-
-    from layz.plotstyle import DENSITY_COLOR_MAP, SPINE_COLOR, save_figure
+    from layz import figures
 
     u_ax = 1 - axis
     an, un = "xy"[axis], "xy"[u_ax]
     cond_names = sorted({o for o in owner if not o.startswith("diel")})
     owner = np.array(owner)
     outlines = {n: chain(plane_segments(tris[owner == n], axis, value)) for n in cond_names}
-    diel_segs = plane_segments(tris[np.char.startswith(owner, "diel")], axis, value)
-    vmin = min([0.0, *volts.values()])
-    vmax = max([0.0, *volts.values()])
+    interfaces = chain(plane_segments(tris[np.char.startswith(owner, "diel")], axis, value), least=2)
 
     for tag, (u0, u1, z0, z1) in windows:
         su, sz = u1 - u0, z1 - z0
-        stretch = 1.0 if su / sz <= 6 else su / sz / 3  # show flat windows at 3:1
+        stretch = 1.0 if su / sz <= 6 else su / sz / 3  # the grid of a flat window: cells three times as wide as high
         nu = res
         nz = max(20, int(round(res * sz * stretch / su)))
         gu, gz = np.linspace(u0, u1, nu), np.linspace(z0, z1, nz)
@@ -405,40 +395,25 @@ def _cross_section(run, tris, sig, owner, volts, axis, value, threads, windows, 
         phi[inside], Em[inside], Eu[inside], Ez[inside], Eo[inside] = np.nan, np.nan, 0, 0, 0
         write_vtk_section(run / f"section_{an}{value:g}_{tag}.vtk", axis, value, gu, gz, phi, Eu, Eo, Ez)
         write_vtk_seeds(run / f"section_{an}{value:g}_{tag}_seeds.vtk", axis, value, section_seeds(outlines, gu, gz, Em, n_seeds))
-        unit, k = ("kV/mm", 1e-6) if np.nanmax(Em) > 1e6 else ("V/mm", 1e-3)
-        Ek = Em * k
-        ecap = np.nanpercentile(Ek, 99.5)
 
-        fig_w = 13
-        panel_h = max(2.4, min(5.5, fig_w / 2 * (sz * stretch) / su * 1.15))
-        fig, axs = plt.subplots(1, 2, figsize=(fig_w, panel_h + 1.2), constrained_layout=True)
-        for ax, data, cmap, lim, label in ((axs[0], phi, DENSITY_COLOR_MAP, (vmin, vmax), "potential φ (V)"), (axs[1], Ek, DENSITY_COLOR_MAP, (0, ecap), f"|E| ({unit})" + (" (clipped)" if np.nanmax(Ek) > ecap * 1.01 else ""))):
-            im = ax.imshow(data, origin="lower", extent=(u0, u1, z0, z1), cmap=cmap, vmin=lim[0], vmax=lim[1], aspect=stretch, interpolation="bilinear")
-            fig.colorbar(im, ax=ax, label=label, shrink=0.9)
-            # arrows in screen space: z component scaled like the geometry, length ~ sqrt(|E|)
-            step_u = max(1, nu // 28)
-            step_z = max(1, int(round(step_u * (su / nu) / (sz / nz) / stretch)))
-            sl = (slice(step_z // 2, None, step_z), slice(step_u // 2, None, step_u))
-            du, dz = Eu[sl], Ez[sl] * stretch
-            mag = np.hypot(du, dz)
-            ln = np.sqrt(np.nan_to_num(Em[sl]) / np.nanmax(Em))
-            with np.errstate(invalid="ignore", divide="ignore"):
-                du, dz = np.where(mag > 0, du / mag * ln, 0), np.where(mag > 0, dz / mag * ln, 0)
-            ax.quiver(U[sl], Z[sl], du, dz, angles="uv", scale_units="width", scale=36, width=0.0022, headwidth=4, color=SPINE_COLOR, alpha=0.75)
-            for seg in diel_segs:
-                ax.plot(seg[:, 0], seg[:, 1], color="0.35", lw=0.6)
-            for n, polys in outlines.items():
-                for poly in polys:
-                    ax.fill(poly[:, 0], poly[:, 1], facecolor="white", edgecolor="black", lw=1.0)
-                    if (poly[:, 0].max() - poly[:, 0].min()) > 0.15 * su:
-                        cu = np.clip(poly[:, 0].mean(), u0 + 0.1 * su, u1 - 0.1 * su)
-                        ax.text(cu, poly[:, 1].mean(), f"{n}  {volts.get(n, 0.0):g} V", ha="center", va="center", fontsize=7, clip_on=True)
-            ax.set_xlim(u0, u1)
-            ax.set_ylim(z0, z1)
-            ax.set_xlabel(f"{un} (µm)")
-            ax.set_ylabel("z (µm)" + (f"  — exaggerated ×{stretch:.3g}" if stretch != 1 else ""))
-        fig.suptitle(f"{run.name}: cross-section {an} = {value:g} µm ({tag})")
-        paths = save_figure(fig, run / f"section_{an}{value:g}_{tag}")
+        # the figure: each grid point a cell of the maps. Lengths stay in µm (x in mm beside z in
+        # µm could not be drawn to one scale), |E| per mm (no prefix fits V/m: kV/mm above 1 kV/mm)
+        unit, k = ("kV/mm", 1e-6) if np.nanmax(Em) > 1e6 else ("V/mm", 1e-3)
+        cap = np.nanpercentile(Em, 99.5)
+        clipped = np.nanmax(Em) > cap * 1.01
+        du, dz = (gu[1] - gu[0]) / 2, (gz[1] - gz[0]) / 2
+        edges_u, edges_z = np.linspace(u0 - du, u1 + du, nu + 1).tolist(), np.linspace(z0 - dz, z1 + dz, nz + 1).tolist()
+        window = (u0 - du, u1 + du, z0 - dz, z1 + dz)
+        shapes = [Shape(x=x, y=z) for x, z in _outlines(interfaces, window, closed=False)]
+        for n, polys in outlines.items():
+            for x, z in _outlines(polys, window, closed=True):
+                x, z = _from_top(x, z)
+                shapes.append(Shape(x=x, y=z, label=f"{n} {volts.get(n, 0.0):g} V" if max(x) - min(x) > 0.15 * su else "", filled=True))
+        to_scale = bool(max(su, sz) <= 3 * min(su, sz))
+        maps = ((phi, "Potential (V)"), (np.minimum(Em, cap) * k, f"|E|{', clipped' if clipped else ''} ({unit})"))
+        panels = [Plot(name=name, title="", x_label=f"{un} (µm)", y_label="z (µm)", x=[], series={}, heatmap=Heatmap(x=edges_u, y=edges_z, z=data.tolist(), label=label), shapes=shapes, equal=to_scale) for name, (data, label) in zip(("potential", "field"), maps)]
+        stem = f"section_{an}{value:g}_{tag}"
+        paths = figures.write(Figure(name=stem, title=f"{run.name}: cross-section {an} = {value:g} µm ({tag})", panels=panels, share_x=True), run / stem)
         print(f"wrote {', '.join(str(x) for x in paths)}")
 
 
@@ -464,12 +439,13 @@ def field(run: Path, *, voltages: dict[str, float], plane: str | None, window: t
     """E-field and potential of a layz.pex.run folder solved with charges=True, written into ``run``.
 
     voltages   conductor -> V; unlisted conductors are at 0 V ({}: the first at 1 V)
-    plane      "x=V" / "y=V": a 2-D cross-section on that plane (µm), plotted (potential and
-               |E| with arrows) as PNG/PDF, with window (u0, u1, z0, z1 µm; None: the full cut
-               and an edge zoom), res points across, seeds field-line seeds for ParaView; None:
-               the 3-D grid of about ``points`` points in ``box`` (x0, y0, z0, x1, y1, z1 µm;
-               None: the conductors + 10 %), as VTK and field.html (z stretched by z_stretch,
-               None: auto for flat boards)
+    plane      "x=V" / "y=V": a 2-D cross-section on that plane (µm), as a figure (potential
+               and |E|: cross_section) and VTK, with window (u0, u1, z0, z1 µm; None: the full
+               cut and an edge zoom), res points across, seeds field-line seeds for ParaView;
+               None: the 3-D grid of about ``points`` points in ``box`` (x0, y0, z0, x1, y1, z1
+               µm; None: the conductors + 10 %), as VTK
+    z_stretch  unused: it stretched the page of the 3-D grid layz no longer writes (ParaView's
+               scripts take their own); kept so that flows naming it still run
     threads    for the Coulomb sums
     probes     points (µm) to print phi and E at
     """
@@ -539,25 +515,6 @@ def field(run: Path, *, voltages: dict[str, float], plane: str | None, window: t
         ph, e = coulomb(tris, sig, r, 1)
         print(f"probe ({p}) µm: phi={ph[0]:.4g} V  E=({e[0, 0]:.4g}, {e[0, 1]:.4g}, {e[0, 2]:.4g}) V/m  |E|={np.linalg.norm(e[0]):.4g} V/m")
 
-    # HTML page: copper, dielectric slabs, |E| on cut planes, field lines in the xz cut
-    Em = np.linalg.norm(E, axis=1).reshape(dims[2], dims[1], dims[0])
-    scale, unit = (1e-6, "V/µm") if np.nanpercentile(Em, 99) > 1e5 else (1e-3, "V/mm")
-    Ek = Em * scale
-    zs = z_stretch or max(1.0, min(20.0, 0.25 * max(ext[0], ext[1]) / ext[2]))
-    ix, iy, iz = dims[0] // 2, dims[1] // 2, dims[2] // 2
-    planes = [(f"xz cut, y={gy[iy]:.0f} µm", X[:, iy, :], Y[:, iy, :], Z[:, iy, :], Ek[:, iy, :], True), (f"yz cut, x={gx[ix]:.0f} µm", X[:, :, ix], Y[:, :, ix], Z[:, :, ix], Ek[:, :, ix], False), (f"xy cut, z={gz[iz]:.1f} µm", X[iz], Y[iz], Z[iz], Ek[iz], False)]
-    ownr = np.array(owner)
-    conductors = [(f"{n} ({volts.get(n, 0.0):g} V)", tris[ownr == n]) for n in sorted({o for o in owner if not o.startswith("diel")})]
-    dielectrics = []
-    for key in sorted({o for o in owner if o.startswith("diel:")}):
-        _, k1, k2 = key.split(":")
-        dielectrics.append((max(float(k1), float(k2)), tris[ownr == key]))
-    info = "|E| on the xz cut; " + ", ".join(f"{n}={volts.get(n, 0.0):g} V" for n in names) + (f"; z stretched ×{zs:.3g}" if zs != 1 else "")
-    try:
-        write_html(run / "field.html", run.name, info, zs, unit, scale, conductors, dielectrics, planes)
-        html = f", {run / 'field.html'}"
-    except ImportError:
-        html = " (install plotly for field.html)"
-    print(f"wrote {run / 'field.vtk'}, {run / 'panels.vtk'}{html}")
+    print(f"wrote {run / 'field.vtk'}, {run / 'panels.vtk'}")
 
     return run
