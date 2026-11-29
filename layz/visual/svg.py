@@ -1,7 +1,7 @@
 """The notation drawn for a page: a ``Plot`` or a ``Figure`` of panels as SVG text in the one look
-(``flow.plot.style``: a box frame, ticks inward on four sides, no grid, a frameless legend), on the
-axes ``flow.plot.axes`` resolves, the same a print's PDF shows (``flow.plot.mpl``). No script:
-the colours are the page's CSS properties (``flow.plot.palette.css``, following its light or dark
+(``flow.visual.style``: a box frame, ticks inward on four sides, no grid, a frameless legend), on the
+axes ``flow.visual.axes`` resolves, the same a print's PDF shows (``flow.visual.mpl``). No script:
+the colours are the page's CSS properties (``flow.visual.palette.css``, following its light or dark
 scheme), a curve's others fade while it or its legend entry is under the pointer, and a marked
 point shows its values beside it.
 

@@ -1,10 +1,10 @@
-"""A run's layouts as the report's drawings (layz.report.layout): a board (layz.web.board.read, a
+"""A run's layouts as the report's drawings (layz.visual.layout): a board (layz.web.board.read, a
 .hyp) or a GDS on its stack (layz.web.layout.gds) as shapes by generic layer key, drawn from
 above, as solids and with a check's findings marked; KiCad's own drawings of a schematic or board,
 one per colour scheme.
 
 The copper layers count from the bottom, M1 to Mn, and the cuts between two of them V1 to Vn-1 (V1
-joins M1 and M2): the keys layz.plot.palette colours. A drawing is 640 wide, so the shapes are
+joins M1 and M2): the keys layz.visual.palette colours. A drawing is 640 wide, so the shapes are
 merged and smoothed to a third of a pixel of it: a via field is one shape, not ten thousand.
 """
 
@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-from layz.report import layout
-from layz.report.layout import Geometry, Label, Mark
+from layz.visual import layout
+from layz.visual.layout import Geometry, Label, Mark
 from layz.web.board import NM, copper
 
 MOST_MARKS = 200  # findings drawn on a layout
@@ -120,7 +120,7 @@ def marks(boxes: list[dict], b: Board, listed: Collection[str] = ()) -> list[Mar
     their number), at most MOST_MARKS of them. Beyond a dozen marks a name stands at its first
     mark alone (on every one they would cover each other).
 
-    A mark's keys are what a table's rows pick it by (layz.report.pick): every rule it stands for
+    A mark's keys are what a table's rows pick it by (layz.visual.pick): every rule it stands for
     (a table of rules: each row its rule's marks), and each of its findings' own text where a table
     lists the findings one by one (``listed``: the texts it lists; each row its own marks)."""
     least = 0.008 * (b.geometry.box[2] - b.geometry.box[0])

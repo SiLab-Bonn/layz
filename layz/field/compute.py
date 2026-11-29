@@ -365,7 +365,7 @@ def cross_section(run: Path, tris, sig, owner, volts, axis: int, value: float, t
     from matplotlib.path import Path as MPath
 
     from layz import figures
-    from layz.plot import Figure, Heatmap, Plot, Shape
+    from layz.visual import Figure, Heatmap, Plot, Shape
 
     u_ax = 1 - axis
     an, un = "xy"[axis], "xy"[u_ax]

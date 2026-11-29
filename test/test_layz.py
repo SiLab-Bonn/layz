@@ -339,7 +339,7 @@ def test_hyperlynx_touchstone_and_plots(tmp_path):
 
     from layz import figures
     from layz.hyperlynx import plots
-    from layz.plot import Figure, Plot
+    from layz.visual import Figure, Plot
 
     dc, si, sp = _hyperlynx_runs(tmp_path)
     f, S = plots.read_touchstone(sp / "sparams.s2p")
@@ -378,7 +378,7 @@ def test_figures_write_and_read(tmp_path):
     import json
 
     from layz import figures
-    from layz.plot import Heatmap, Plot
+    from layz.visual import Heatmap, Plot
 
     spec = Plot(name="drop", title="Drop along the rail", x_label="Distance (m)", y_label="Drop (V)", x=[0.0, 0.01, 0.02], series={"/3V_1": [0.0, float("nan"), 0.2]}, heatmap=Heatmap(x=[0.0, 0.01, 0.02], y=[0.0, 1.0], z=[[1.0, float("nan")]], label="Loss (W)"))
     paths = figures.write(spec, tmp_path / "sub" / "section_y12.5_edge")  # a stem may hold a dot
@@ -608,7 +608,7 @@ def _run_folder(tmp_path):
     import os
 
     from layz import figures
-    from layz.plot import Plot
+    from layz.visual import Plot
 
     folder = tmp_path / "results" / "demo"
     (folder / "setup").mkdir(parents=True)
@@ -701,7 +701,7 @@ def test_report_of_a_run(tmp_path):
 def test_report_table_parts():
     """A table wider than the page's left column: in parts as wide as each other, each with the
     column that names its rows and the verdict that colours them; a narrow one as it is."""
-    from layz.report.table import Table
+    from layz.visual.table import Table
     from layz.web import report
 
     narrow = Table(["rule", "violations", "pass"], [{"rule": "RDL.M1.width", "violations": 0, "pass": True}])
@@ -717,7 +717,7 @@ def test_marks_carry_the_keys_their_rows_pick_them_by():
     for and, where a table lists the findings one by one, each finding's own text; KiCad's parity
     findings are named as their table names them."""
     from layz.lvs import run as lvs_run
-    from layz.report.layout import Geometry
+    from layz.visual.layout import Geometry
     from layz.web import drawing
 
     board = drawing.Board(Geometry({"M1": [[[(0.0, 0.0), (0.0, 10.0), (100.0, 10.0), (100.0, 0.0)]]]}, (0.0, 0.0, 100.0, 10.0)), {"M1": (0.0, 0.035)}, 1.0, {"M1": "F.Cu"})
@@ -743,7 +743,7 @@ def test_maps_inside_the_copper(tmp_path):
     from shapely.geometry import Polygon, box
 
     from layz.hyperlynx import plots
-    from layz.plot import Figure, axes
+    from layz.visual import Figure, axes
     from layz.web import board as boardfile
 
     run = tmp_path / "supply"
@@ -790,8 +790,8 @@ def test_kicad_drawings_and_theme(tmp_path):
     """KiCad's drawing in a page: the light export, the dark one where the page's scheme is dark
     (without one: the light one on a white ground); a board's theme: its copper from the bottom
     up in the colours of the report's own layout drawings."""
-    from layz.plot import palette
-    from layz.plot.palette import Scheme
+    from layz.visual import palette
+    from layz.visual.palette import Scheme
     from layz.web import drawing, layout
 
     light, dark = tmp_path / "light.svg", tmp_path / "dark.svg"

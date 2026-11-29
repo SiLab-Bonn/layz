@@ -1,4 +1,4 @@
-"""Plots of a `layz.pex.run` folder: figure specs (layz.plot), written through layz.figures."""
+"""Plots of a `layz.pex.run` folder: figure specs (layz.visual), written through layz.figures."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import numpy as np
 
 from layz import figures
 from layz.pex.analysis import matrix as read_matrix
-from layz.plot import Heatmap, Plot
+from layz.visual import Heatmap, Plot
 
 
 def matrix(run: Path, out: Path) -> list[Path]:

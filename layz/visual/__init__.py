@@ -1,16 +1,20 @@
 """A figure's notation, backend-neutral: what a plot shows (``Plot``: its curves over a shared x, a
 map under them, scattered points, outlines, notes, labelled lines and ranges, a second x axis) and
 how several share a figure (``Figure``: panels in a grid). Two renderers draw the notation alike, in
-one style (``flow.plot.style``): ``flow.plot.svg`` for a page (HTML and SVG, no script) and
-``flow.plot.mpl`` for print (PDF). A spec is data alone and reads back from its JSON.
+one style (``flow.visual.style``): ``flow.visual.svg`` for a page (HTML and SVG, no script) and
+``flow.visual.mpl`` for print (PDF). A spec is data alone and reads back from its JSON.
 
-This folder's files and ``flow/report``'s import each other and nothing else of the flow, so another
-project copies the two folders; ``block.py`` (with ``__main__.py``) is the flow's own use of them (a
-block's figures).
+Everything that draws lives in this folder (``flow/visual``): the notation and its two plot
+renderers, report pages and tables, layouts from above and as solids, schematics from netlists, and
+KLayout layer files. Its files import each other and nothing else of the flow or of a kit (a kit's
+devices reach a schematic as ``schematic.Devices``), so another project copies the folder. What a
+plot shows is defined beside its analysis (``flow/analysis``); reports are built from run records in
+``flow/report``.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -114,7 +118,7 @@ class SecondAxis:
 @dataclass
 class Plot:
     """One plot, backend-neutral: each series' y over the shared x, drawn for a page
-    (``flow.plot.svg``) or for print (``flow.plot.mpl``), each with what it marks, shades or maps
+    (``flow.visual.svg``) or for print (``flow.visual.mpl``), each with what it marks, shades or maps
     alike. A record's plots are its condition sweeps."""
 
     name: str  # stable key, the same for every instance of a block
@@ -256,3 +260,10 @@ class Figure:
 def read(spec: Mapping[str, Any]) -> Plot | Figure:
     """A plot or a figure of panels from its JSON, whichever it is."""
     return Figure.from_json(spec) if "panels" in spec else Plot.from_json(spec)
+
+
+def rounded(value: float) -> float:
+    """``value`` to six significant digits (NaN and infinities as they are): a spec's numbers at the
+    precision a figure shows them."""
+    value = float(value)
+    return float(f"{value:.6g}") if math.isfinite(value) else value

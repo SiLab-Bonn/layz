@@ -36,7 +36,7 @@ class Table:
     rows: list[dict[str, Any]] = field(default_factory=list)
     title: str = ""
     # the column whose value names what a row points at on a drawing beside the table (a check's
-    # rule: a layout's marks, ``flow.report.layout.Mark.keys``); none where empty
+    # rule: a layout's marks, ``flow.visual.layout.Mark.keys``); none where empty
     link: str = ""
 
     @classmethod
@@ -81,7 +81,7 @@ class Table:
         the columns ``hide``; where ``pass`` is hidden, a row that did not pass is classed instead
         (``fail``, or ``held`` for another verdict: waived), so its text is coloured. A row whose
         ``link`` value is one of ``picks`` (what the drawing beside it marks) can be picked: under
-        the pointer, clicked or reached by the Tab key, it lights its marks (``flow.report.pick``)."""
+        the pointer, clicked or reached by the Tab key, it lights its marks (``flow.visual.pick``)."""
         columns = [column for column in self.columns if column not in hide]
         head = "".join(f"<th>{escape(column)}</th>" for column in columns)
         body = []

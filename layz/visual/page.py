@@ -18,8 +18,7 @@ from enum import Enum, auto
 from html import escape
 from pathlib import Path
 
-from ..plot import Figure, Plot, palette, svg
-from . import code, layout, pick
+from . import Figure, Plot, code, layout, palette, pick, svg
 from .code import Language
 from .table import Table
 
@@ -42,7 +41,7 @@ class Status(Enum):
 @dataclass
 class Code:
     """A text shown as it is (a netlist), its parts told apart where its language is known
-    (``flow.report.code``: a SPICE netlist's statements, instances and parameters; its instances'
+    (``flow.visual.code``: a SPICE netlist's statements, instances and parameters; its instances'
     lines and nets then pick the parts of the step's drawings that carry their names)."""
 
     text: str
@@ -54,7 +53,7 @@ class Drawing:
     """A figure drawn elsewhere (a layout's views, a schematic): ``page`` what an HTML page holds
     (a fragment: one SVG or several behind a switch), ``file`` the SVG a Markdown page shows, under
     ``name``; ``about`` what it is, for a reader who cannot see it; ``keys`` what it marks by name (a
-    check's rules, ``flow.report.layout.Mark.keys``), which the step's tables' rows can then pick
+    check's rules, ``flow.visual.layout.Mark.keys``), which the step's tables' rows can then pick
     (``Table.link``)."""
 
     name: str
@@ -294,7 +293,7 @@ def markdown(report: Report, folder: Path, *, pdf: bool = False) -> str:
                 else:
                     (folder / f"{stem}.svg").write_text(svg.svg(item, ident=f"{slug(step.name)}-{index}"))
                     if pdf:
-                        from ..plot import mpl  # print's renderer, loaded where a PDF is asked for
+                        from . import mpl  # print's renderer, loaded where a PDF is asked for
 
                         mpl.render(item, folder / stem)
                     about = item.title or item.name

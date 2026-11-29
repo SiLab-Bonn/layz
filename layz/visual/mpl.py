@@ -1,6 +1,6 @@
 """The notation drawn for print, with matplotlib: a ``Plot`` or a ``Figure`` of panels as a PDF (a
-PNG too where asked) in the one look (``flow.plot.style``), on the axes ``flow.plot.axes`` resolves,
-the same a page's SVG shows (``flow.plot.svg``).
+PNG too where asked) in the one look (``flow.visual.style``), on the axes ``flow.visual.axes`` resolves,
+the same a page's SVG shows (``flow.visual.svg``).
 
     paths = render(plot, Path("build/figures/noise_cm"))      # a suffixless stem: writes .pdf
 """

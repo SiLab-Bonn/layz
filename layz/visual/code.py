@@ -1,7 +1,7 @@
 """A listing on a page with its parts told apart: a SPICE or CDL netlist's comments, statements,
 instance names, models and parameters each in a colour of the palette (as an editor's syntax
 highlighting, made here: a page holds no script), and each instance's line and each net a pick
-(``flow.report.pick``) where the drawing beside it names it (a schematic's devices and wires).
+(``flow.visual.pick``) where the drawing beside it names it (a schematic's devices and wires).
 """
 
 from __future__ import annotations

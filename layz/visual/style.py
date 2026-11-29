@@ -1,6 +1,6 @@
 """The one look of every plot, on a page and in print: a box frame, ticks inward on all four sides
 with unlabelled ones between, no grid, a frameless legend, thin solid curves in the palette's
-colours, serif text. ``rc`` states it for matplotlib (print); ``flow.plot.svg`` draws the same from
+colours, serif text. ``rc`` states it for matplotlib (print); ``flow.visual.svg`` draws the same from
 the lengths here (a page).
 
 Ref: J. D. Garrett, "SciencePlots", Zenodo, doi:10.5281/zenodo.4106649: its ``science`` style (the
@@ -26,7 +26,7 @@ def page_figure() -> tuple[float, float, float]:
     40rem at a browser's 16 px, where a plot's text is the page's own size), one plot this high
     (440), a layout or a drawing no higher than the third (560: a tall one is drawn smaller inside
     the box, not taller than the page's other figures). A report's figures' column is this wide
-    (``flow.report.page``); a step's wide part alone spans the page."""
+    (``flow.visual.page``); a step's wide part alone spans the page."""
     return (640.0, 440.0, 560.0)
 
 

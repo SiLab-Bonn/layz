@@ -4,7 +4,7 @@ its palette colour, half clear, outlined; labels; marker boxes over a faded draw
 script and no image: a layer's shapes are one SVG group (``ly ly-<key>``), which a page hides,
 fades or names through CSS (``css``; ``views`` gives a page's switch between the views).
 
-A ``Geometry`` holds the shapes by generic layer key (``flow.plot.palette.layer``), read from a GDS
+A ``Geometry`` holds the shapes by generic layer key (``flow.visual.palette.layer``), read from a GDS
 through a layer map (``read_gds``) or from the JSON a flow exports (``Geometry.from_json``).
 
 Ref: the solids are drawn far to near, each face shaded by its normal under a sun and a fill light
@@ -21,9 +21,8 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from ..plot import palette, style
-from ..plot.palette import LayerGroup
-from . import pick
+from . import palette, pick, style
+from .palette import LayerGroup
 
 Ring = list[tuple[float, float]]
 Polygon = list[Ring]  # its hull, then its holes
@@ -238,7 +237,7 @@ def css(keys: Sequence[str]) -> str:
 
 def links(marks: Sequence[Mark]) -> str:
     """The rules that tie a table's rows to a drawing's marks inside one row of a report
-    (``flow.report.pick``; no script): while a row of the table is under the pointer or holds the
+    (``flow.visual.pick``; no script): while a row of the table is under the pointer or holds the
     focus, the marks of its key are ringed and the others fade; a mark under the pointer tints
     its rows."""
     return pick.rules(

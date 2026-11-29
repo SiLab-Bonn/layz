@@ -1,4 +1,4 @@
-"""Plots of HyperLynx run folders (layz.hyperlynx.run): each a figure spec (layz.plot), written
+"""Plots of HyperLynx run folders (layz.hyperlynx.run): each a figure spec (layz.visual), written
 through layz.figures as <stem>.json, .svg and .pdf. Each folder's job.json says what it holds;
 nothing here knows a design's net names.
 
@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from layz import figures
-from layz.plot import Figure, Heatmap, Note, Plot, Points, SecondAxis, Shape, axes
+from layz.visual import Figure, Heatmap, Note, Plot, Points, SecondAxis, Shape, axes
 
 MM, IN = 1e3, 25.4
 

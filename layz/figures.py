@@ -1,12 +1,12 @@
-"""layz's figures. Every plot is a spec in FRIDA's figure notation (layz.plot: a ``Plot``, or a
+"""layz's figures. Every plot is a spec in FRIDA's figure notation (layz.visual: a ``Plot``, or a
 ``Figure`` of panels), its values in base SI units with the unit ending its label ("Time (s)": the
 renderers pick the prefix), and is written here, three files from the one spec:
 
     <stem>.json   the spec itself (a run's report draws it: layz.web.report)
-    <stem>.svg    drawn for a page (layz.plot.svg)
-    <stem>.pdf    drawn for print (layz.plot.mpl)
+    <stem>.svg    drawn for a page (layz.visual.svg)
+    <stem>.pdf    drawn for print (layz.visual.mpl)
 
-    from layz.plot import Plot
+    from layz.visual import Plot
     from layz import figures
 
     spec = Plot(name="drop", title="Drop along the rail", x_label="Distance (m)", y_label="Drop (V)", x=d, series={"/3V_1": v})
@@ -23,8 +23,8 @@ from pathlib import Path
 
 import numpy as np
 
-from layz import plot
-from layz.plot import Figure, Plot
+from layz import visual as plot
+from layz.visual import Figure, Plot
 
 
 def _plain(value):
@@ -46,7 +46,7 @@ def write(spec: Plot | Figure, stem: Path) -> list[Path]:
     .svg and .pdf; their paths."""
     import matplotlib.pyplot as plt
 
-    from layz.plot import mpl, svg
+    from layz.visual import mpl, svg
 
     stem = Path(stem)
     stem.parent.mkdir(parents=True, exist_ok=True)

@@ -23,7 +23,7 @@ dependencies = [
     "numpy",
     "scipy",               # layz.hyperlynx.drop: the voltage-drop map (shortest paths)
     "pyyaml",              # layz.drc.run: a kit's rule decks
-    "matplotlib>=3.11",    # the PDF renderer of the figures (layz.plot.mpl), layz.field's outlines
+    "matplotlib>=3.11",    # the PDF renderer of the figures (layz.visual.mpl), layz.field's outlines
     "pytest",              # layz doctor runs the test suite
 ]
 # KiCad's `pcbnew` module isn't on PyPI: it comes with the KiCad package, so install.sh makes the
@@ -46,8 +46,8 @@ python = ".layz-env"        # layz's environment (install/layz.sh), for numpy, m
 
 [tool.ruff]
 line-length = 1000          # one line per statement: no wrapping
-# layz/plot and layz/report are copies of FRIDA's drawing code, kept equal to it (install/drawing.sh)
-extend-exclude = ["results", "layz/plot", "layz/report"]
+# layz/visual are copies of FRIDA's drawing code, kept equal to it (install/drawing.sh)
+extend-exclude = ["results", "layz/visual"]
 
 [tool.ruff.lint]
 extend-select = ["I"]       # sorted imports

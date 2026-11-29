@@ -42,7 +42,7 @@ What comes from where (Debian, Ubuntu, AlmaLinux, macOS):
 - Python 3.12 to 3.15: where `python3` is older (3.9 on AlmaLinux 9), the newest one the system
   has; `LAYZ_PYTHON=/path/to/python3 ./install.sh` picks one yourself.
 - The drawing code (the figure notation and its SVG and PDF drawings, tables, layout drawings, the
-  report's format) is in layz itself: `layz/plot` and `layz/report`, copies of FRIDA's `flow/plot`
+  report's format) is in layz itself: `layz/visual`, copies of FRIDA's `flow/plot`
   and `flow/report` (`install/drawing.sh` copies them and says whether they are still equal).
 - KiCad 10: layz's own, apart from any KiCad you have: KiCad's AppImage unpacked into
   `~/.local/share/layz` on Linux (KiCad.app on macOS), with a small environment on KiCad's own
