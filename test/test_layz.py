@@ -354,9 +354,16 @@ def test_hyperlynx_touchstone_and_plots(tmp_path):
     pins = spec["dc_pin_voltage"]  # supply over return: each pin where it is, coloured by its voltage (SI units)
     assert isinstance(pins, Figure) and pins.share_x and [p.points[0].values for p in pins.panels] == [[3.0, 2.9], [0.0, 0.05]] and pins.panels[0].x_label == "x (m)"
     assert spec["dc_via_current"].panels[0].points[0].log and spec["dc_via_current"].panels[0].points[0].value_label == "Via current (A)"
-    for stem in ("dc_loss_map", "dc_current_density", "dc_voltage_drop"):  # one side: a plot, its layers as bands
-        assert isinstance(spec[stem], Plot) and spec[stem].y_labels == ["F.Cu"] and len(spec[stem].heatmap.z) == 4 and len(spec[stem].heatmap.z[0]) == 10
+    for stem in ("dc_loss_map", "dc_current_density", "dc_voltage_drop"):  # one side, one layer: a plot, the board from above
+        m = spec[stem]
+        assert isinstance(m, Plot) and m.equal and (m.x_label, m.y_label) == ("x (m)", "y (m)") and "F.Cu" in m.title
+        assert len(m.heatmap.z) == 4 and len(m.heatmap.z[0]) == 10 and m.heatmap.x[-1] == pytest.approx(0.4 * 25.4e-3) and m.heatmap.y[-1] == pytest.approx(0.04 * 25.4e-3)
+        # the map inside the copper's outline (the pour with a pad at each end: one ring), every cell under or beside it filled
+        (ring,) = m.heatmap.outline
+        assert len(ring) >= 4 and min(y for _, y in ring) == pytest.approx(0.005 * 25.4e-3) and max(y for _, y in ring) == pytest.approx(0.03 * 25.4e-3) and max(x for x, _ in ring) == pytest.approx(0.4 * 25.4e-3)
+        assert all(value is not None for row in m.heatmap.z for value in row)
     assert spec["dc_loss_map"].heatmap.log and spec["dc_current_density"].heatmap.label == "Current density (A/mm²)" and len(spec["dc_current_density"].shapes) == 1
+    assert spec["dc_current_density"].heatmap.z[0] == spec["dc_current_density"].heatmap.z[1]  # the row under the pour's edge without a value: its neighbour's
     eye = spec["eye__D1"]  # the trace folded into two unit intervals, the opening outlined and measured
     assert isinstance(eye, Plot) and eye.heatmap.log and eye.heatmap.x[0] == 0 and abs(eye.heatmap.x[-1] - 12.5e-9) < 1e-15 and len(eye.shapes[0].x) == 6 and "mV" in eye.notes[0].text
     xt = spec["crosstalk__D1"]  # the aggressor over the victim's noise
@@ -421,14 +428,14 @@ def test_field_cross_section_figure(tmp_path):
     tris = np.array(top + bot + slab, float)
     sig = np.array([1e-9] * len(top) + [-1e-9] * len(bot) + [0.0] * len(slab))
     owner = ["TOP"] * len(top) + ["BOT"] * len(bot) + ["diel:4:1"] * len(slab)
-    compute.cross_section(tmp_path, tris, sig, owner, {"TOP": 1.0}, 1, 50.0, 1, [("window", (-20.0, 120.0, -5.0, 20.0)), ("edge", (90.0, 110.0, -1.0, 13.0))], 24, 5)
+    compute.cross_section(tmp_path, tris, sig, owner, {"TOP": 1.0}, 1, 50.0, 1, [("window", (-100.0, 200.0, -5.0, 20.0)), ("edge", (90.0, 110.0, -1.0, 13.0))], 24, 5)
     assert all((tmp_path / f"section_y50_{tag}{suffix}").exists() for tag in ("window", "edge") for suffix in (".json", ".svg", ".pdf", ".vtk", "_seeds.vtk")) and not list(tmp_path.glob("*.png"))
     flat, edge = (figures.read(tmp_path / f"section_y50_{tag}.json") for tag in ("window", "edge"))
     assert flat.panels[0].heatmap.label == "Potential (V)" and flat.panels[1].heatmap.label.startswith("|E|") and flat.panels[1].heatmap.label.endswith("V/mm)") and flat.share_x and flat.panels[0].x_label == "x (µm)"
     named = {s.label for s in flat.panels[0].shapes if s.filled}
     assert named == {"TOP 1 V", "BOT 0 V"} and sum(1 for s in flat.panels[0].shapes if not s.filled) == 1  # the interface: one dashed line
-    assert not flat.panels[0].equal and edge.panels[0].equal  # a flat window fills its frame, a squarer one is to scale
-    assert max(x for s in flat.panels[0].shapes for x in s.x) <= 120.0 + 140.0 / 23  # outlines cut to the window (half a cell past it)
+    assert not flat.panels[0].equal and edge.panels[0].equal  # a window flatter than six to one fills its frame, another is to scale
+    assert max(x for s in flat.panels[0].shapes for x in s.x) <= 200.0 + 300.0 / 23  # outlines cut to the window (half a cell past it)
 
 
 def test_hyperlynx_analysis(tmp_path):
@@ -509,7 +516,8 @@ def test_flow_targets(tmp_path, capsys, monkeypatch):
     run = json.loads((tmp_path / "results" / tmp_path.name / "run.json").read_text())
     assert [t["status"] for t in run["targets"]] == ["ok", "ok", "failed", "pending"] and run["targets"][2]["error"] == "broken"
     page = (tmp_path / "results" / tmp_path.name / "report.html").read_text()  # the run's report, written at its end
-    assert all(f'<h2 id="{name}">' in page for name in ("first", "second", "third", "fourth")) and '<td class="fail">failed</td><td>broken</td>' in page and '<td class="held">not run</td>' in page
+    assert '<a href="#first">first</a>' in page and all(f"<tr><td>{name}</td>" in page for name in ("second", "third", "fourth")) and '<td class="fail">failed</td><td>broken</td>' in page and '<td class="held">not run</td>' in page
+    assert re.findall(r'<h2 id="([^"]+)">', page) == ["first"]  # the first step's inputs; a step that wrote no table and no figure has no section
     assert (tmp_path / "results" / tmp_path.name / "report.md").read_text().startswith(f"# {tmp_path.name}\n")
     with pytest.raises(TypeError):
         targets.target(lambda x: None)
@@ -612,18 +620,18 @@ def _run_folder(tmp_path):
     hyp.parent.mkdir()
     gds2hyp.hyp(TESTS / "route.gds", hyp, stack=TESTS / "route.toml", refill=False, traces="none", trace_max_width=0.08)
     (folder / "board" / "connectivity.csv").write_text("net,pins,unconnected,which\nSIG,2,1,U2.1(0.3mm)\n")
-    (folder / "drc").mkdir()
-    (folder / "drc" / "rules.csv").write_text("rule,violations\nR.width,0\nR.space,2\n")
-    (folder / "drc" / "violations.csv").write_text("rule,violations,pass\nR.space,2,False\nR.width,0,True\n")
-    (folder / "drc" / "markers.json").write_text(json.dumps({"on": "layout", "boxes": [{"rule": "R.space", "what": "too near", "box": [1.4, 1.1, 1.6, 1.3]}, {"rule": "R.space", "what": "too near", "box": [2.5, 1.5, 2.5, 1.5]}]}))
-    (folder / "lvs").mkdir()
-    (folder / "lvs" / "summary.csv").write_text("check,count,pass\nopen,1,False\nshort,0,True\n")
-    (folder / "lvs" / "findings.csv").write_text("kind,what\nopen,SIG is split over 2 layout nets\n")
-    (folder / "lvs" / "markers.json").write_text(json.dumps({"on": "board", "boxes": [{"rule": "open", "what": "SIG is split", "names": ["SIG"], "box": [0.5, 0.5, 0.5, 0.5]}]}))
+    (folder / "drc").mkdir()  # two rules violated at one place, one of them at another too
+    (folder / "drc" / "rules.csv").write_text("rule,violations\nR.width,1\nR.space,2\nR.area,0\n")
+    (folder / "drc" / "violations.csv").write_text("rule,violations,pass\nR.space,2,False\nR.width,1,False\nR.area,0,True\n")
+    (folder / "drc" / "markers.json").write_text(json.dumps({"on": "layout", "boxes": [{"rule": "R.space", "what": "too near", "box": [1.4, 1.1, 1.6, 1.3]}, {"rule": "R.width", "what": "too thin", "box": [1.45, 1.15, 1.55, 1.25]}, {"rule": "R.space", "what": "too near", "box": [2.5, 1.5, 2.5, 1.5]}]}))
+    (folder / "lvs").mkdir()  # an open marked at two places, a short at one
+    (folder / "lvs" / "summary.csv").write_text("check,count,pass\nopen,1,False\nshort,1,False\nunknown,0,True\n")
+    (folder / "lvs" / "findings.csv").write_text("kind,what\nopen,SIG is split over 2 layout nets\nshort,A and B are one layout net\n")
+    (folder / "lvs" / "markers.json").write_text(json.dumps({"on": "board", "boxes": [{"rule": "open", "what": "SIG is split over 2 layout nets", "names": ["SIG"], "box": [0.5, 0.5, 0.5, 0.5]}, {"rule": "open", "what": "SIG is split over 2 layout nets", "names": ["SIG"], "box": [2.5, 1.5, 2.5, 1.5]}, {"rule": "short", "what": "A and B are one layout net", "names": ["A", "B"], "box": [1.5, 0.5, 1.5, 0.5]}]}))
     power = folder / "power"
     power.mkdir()
     wide = ["net", "kind"] + [f"quantity_{k}_per_mm2" for k in range(8)] + ["pass"]
-    (power / "dc_table.csv").write_text(",".join(wide) + "\n" + "\n".join(",".join([f"/3V_{row}", "supply"] + [f"{row}.{k}5" for k in range(8)] + ["True"]) for row in range(3)) + "\n")
+    (power / "dc_table.csv").write_text(",".join(wide) + "\n" + "\n".join(",".join([f"/3V_{row}", "supply"] + [f"{row}.{k}5" for k in range(8)] + [str(row != 1)]) for row in range(3)) + "\n")
     (power / "pins.csv").write_text("pin,current_A\n" + "\n".join(f"U1.{k},0.{k}" for k in range(1, 100)) + "\n")  # a listing: left to its file
     (power / "supply").mkdir()
     (power / "supply" / "ports.csv").write_text("pin,net\nU1.1,/V\n")  # a run's raw file: no table
@@ -634,7 +642,7 @@ def _run_folder(tmp_path):
     target = lambda name, status, seconds, error=None: {"name": name, "doc": f"The {name} step.", "status": status, "seconds": seconds, "error": error, "log": [0, 0]}
     long_error = "no waveform to pair: " + ", ".join(f"V(U{k}-1)" for k in range(40))
     run = {"flow": str(tmp_path / "designs" / "demo" / "flow.py"), "started": "2026-01-02 03:04:05", "inputs": {"layout": str(TESTS / "route.gds"), "stack": str(TESTS / "route.toml"), "schematic": str(net)}, "board": str(hyp)}
-    run["targets"] = [target("setup", "ok", 0.01), target("drc", "errors", 1.5), target("lvs", "errors", 0.5), target("board", "warnings", 12.0), target("power", "ok", 123.4), target("si", "failed", 3.0, long_error), target("later", "pending", None)]
+    run["targets"] = [target("setup", "ok", 0.01), target("drc", "errors", 1.5), target("lvs", "errors", 0.5), target("board", "warnings", 12.0), target("power", "errors", 123.4), target("si", "failed", 3.0, long_error), target("later", "pending", None)]
     (folder / "run.json").write_text(json.dumps(run))
     return folder
 
@@ -651,10 +659,11 @@ def test_report_of_a_run(tmp_path):
     assert page_path == folder / "report.html" and "<title>demo</title>" in page and "designs/demo/flow.py · 2026-01-02 03:04:05" in page
     assert "<script" not in page and "font-family" not in page and "@import" not in page and "<link" not in page
     assert set(re.findall(r"https?://[^\s\"'<>)]+", page)) == {"http://www.w3.org/2000/svg"}
-    # the summary: each step's status, result and time
-    for row in ('<a href="#drc">drc</a></td><td class="fail">errors</td><td>2 violations in 1 of 2 rules</td><td class="n">1.5 s</td>', '<a href="#lvs">lvs</a></td><td class="fail">errors</td><td>1 open</td>', '<a href="#power">power</a></td><td class="pass">ok</td><td>3 checks pass</td><td class="n">123 s</td>', '<a href="#si">si</a></td><td class="fail">failed</td><td>no waveform to pair:', '<a href="#later">later</a></td><td class="held">not run</td>'):
+    # the summary: each step's status, result and time; a step that did not run has no section to link
+    for row in ('<a href="#drc">drc</a></td><td class="fail">errors</td><td>3 violations in 2 of 3 rules</td><td class="n">1.5 s</td>', '<a href="#lvs">lvs</a></td><td class="fail">errors</td><td>1 open, 1 short</td>', '<a href="#power">power</a></td><td class="fail">errors</td><td>1 of 3 checks fail</td><td class="n">123 s</td>', '<a href="#si">si</a></td><td class="fail">failed</td><td>no waveform to pair:', '<tr><td>later</td><td class="held">not run</td>'):
         assert row in page, row
-    step = {name: page.split(f'<h2 id="{name}">')[1].split("<hr>")[0] for name in ("setup", "drc", "lvs", "board", "power", "si", "later")}
+    assert re.findall(r'<h2 id="([^"]+)">', page) == ["setup", "drc", "lvs", "board", "power", "si"]
+    step = {name: page.split(f'<h2 id="{name}">')[1].split("<h2 id=")[0] for name in ("setup", "drc", "lvs", "board", "power", "si")}
     heads = {name: re.findall(r"<thead><tr>(.*?)</tr></thead>", text) for name, text in step.items()}
     columns = lambda head: re.findall(r"<th[^>]*>([^<]*)</th>", head)
     # setup: the inputs (the run's own files named from its folder), the stack with the legend's names, the netlist
@@ -663,41 +672,123 @@ def test_report_of_a_run(tmp_path):
     # the layout: from above and as solids behind a switch, under its layers' legend; its layers' colours in the page
     assert 'class="layers layout"' in step["setup"] and step["setup"].count('type="radio"') == 3 and step["setup"].count('<svg class="layout"') == 3 and 'class="solid ly ly-M4"' in step["setup"]
     assert all(f".ly-{key} " in page and f"--{key}-f:" in page for key in ("M3", "M4", "V3"))
-    # the checks keep their columns; rules.csv (inside violations.csv) is not shown again
-    assert [columns(h) for h in heads["drc"]] == [["rule", "violations", "pass"]] and '<td>R.space</td><td class="n">2</td><td class="fail">False</td>' in step["drc"]
-    assert [columns(h) for h in heads["lvs"]] == [["check", "count", "pass"], ["kind", "what"]] and "<td>open</td><td>SIG is split over 2 layout nets</td>" in step["lvs"]
-    # their findings marked on the faded layout (the layout's, the board's)
-    assert step["drc"].count('<g class="mark">') == 2 and '<svg class="layout faded"' in step["drc"] and ">R.space</text>" in step["drc"] and step["lvs"].count('<g class="mark">') == 1
+    # the checks keep their columns, but the verdict: a row that failed is coloured; rules.csv (inside violations.csv) is not shown again
+    assert [columns(h) for h in heads["drc"]] == [["rule", "violations"]] and [columns(h) for h in heads["lvs"]] == [["check", "count"], ["kind", "what"]]
+    assert '<tr><td>R.area</td><td class="n">0</td></tr>' in step["drc"] and '<tr><td>unknown</td><td class="n">0</td></tr>' in step["lvs"]
+    # DRC: a rule's row picks its marks on the faded layout; the mark at the place of two rules carries both, so each of their rows rings it
+    assert '<tr class="fail pick pick-R-space" tabindex="0"><td>R.space</td><td class="n">2</td></tr>' in step["drc"] and '<tr class="fail pick pick-R-width" tabindex="0"><td>R.width</td><td class="n">1</td></tr>' in step["drc"]
+    assert '<svg class="layout faded"' in step["drc"] and re.findall(r'<g class="(mark[^"]*)">', step["drc"]) == ["mark mark-R-space mark-R-width", "mark mark-R-space"] and ">2 rules</text>" in step["drc"] and ">R.space</text>" in step["drc"]
+    assert all(f".row:has(.pick-{key}:is(:hover, :focus)) .mark-{key} {{ opacity: 1; }}" in step["drc"] for key in ("R-space", "R-width"))
+    # LVS: each finding's row picks its own marks (its text their key), a kind's row all marks of the kind
+    assert '<tr class="pick pick-SIG-is-split-over-2-layout-nets" tabindex="0"><td>open</td><td>SIG is split over 2 layout nets</td></tr>' in step["lvs"] and '<tr class="pick pick-A-and-B-are-one-layout-net" tabindex="0"><td>short</td><td>A and B are one layout net</td></tr>' in step["lvs"]
+    assert '<tr class="fail pick pick-open" tabindex="0"><td>open</td><td class="n">1</td></tr>' in step["lvs"] and '<tr class="fail pick pick-short" tabindex="0"><td>short</td><td class="n">1</td></tr>' in step["lvs"]
+    assert sorted(re.findall(r'<g class="(mark[^"]*)">', step["lvs"])) == ["mark mark-open mark-SIG-is-split-over-2-layout-nets"] * 2 + ["mark mark-short mark-A-and-B-are-one-layout-net"]
     # the board: its facts, counts and the step's own table, its drawing
     assert [columns(h)[0] for h in heads["board"]] == ["fact", "via_pad_drill_mm", "via_span", "net"] and "<td>total thickness</td><td>506.0 µm</td>" in step["board"] and step["board"].count('<svg class="layout"') == 3
-    # a wide table in parts, each with its rows' names; a long listing and a run's raw files are no tables
+    # a table wider than the column in parts, each with its rows' names, a row that failed coloured in each; a long listing and a run's raw files are no tables
     parts = [columns(h) for h in heads["power"]]
-    assert len(parts) > 1 and all(part[:2] == ["net", "kind"] for part in parts) and [c for part in parts for c in part[2:]] == [f"quantity_{k}_per_mm2" for k in range(8)] + ["pass"]
-    assert "current_A" not in step["power"] and "U1.1" not in step["power"]
+    assert len(parts) == 3 and all(part[:2] == ["net", "kind"] for part in parts) and [c for part in parts for c in part[2:]] == [f"quantity_{k}_per_mm2" for k in range(8)]
+    assert step["power"].count('<tr class="fail"><td>/3V_1</td>') == 3 and step["power"].count("<tr><td>/3V_0</td>") == 3 and "current_A" not in step["power"] and "U1.1" not in step["power"]
     # its figures, those of one kind together, in the order it made them
     assert re.findall(r'aria-label="([^"]*) of the demo"', step["power"]) == ["eye__D2", "eye__D1", "tdr__D1"]
-    # a failed step: its whole error; a step not run: nothing
-    assert [columns(h) for h in heads["si"]] == [["error"]] and "V(U39-1)" in step["si"] and heads["later"] == []
+    # a failed step: its whole error
+    assert [columns(h) for h in heads["si"]] == [["error"]] and "V(U39-1)" in step["si"]
     # the same as Markdown, its images in report/
     text = (folder / "report.md").read_text()
-    assert text.startswith("# demo\n") and "| [drc](#drc) | errors | 2 violations in 1 of 2 rules | 1.5 s |" in text and "| rule | violations | pass |" in text and "| R.space | 2 | False |" in text
+    assert text.startswith("# demo\n") and "| [drc](#drc) | errors | 3 violations in 2 of 3 rules | 1.5 s |" in text and "| later | not run |" in text and "| rule | violations |\n" in text and "| R.space | 2 |\n" in text and "## later" not in text
     images = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
     assert images == ["report/layout.svg", "report/drc-findings.svg", "report/lvs-findings.svg", "report/board.svg", "report/power-eye__D2.svg", "report/power-eye__D1.svg", "report/power-tdr__D1.svg"] and all((folder / image).read_text().startswith("<svg") for image in images)
 
 
 def test_report_table_parts():
     """A table wider than the page's left column: in parts as wide as each other, each with the
-    column that names its rows; a narrow one as it is."""
+    column that names its rows and the verdict that colours them; a narrow one as it is."""
     from frida_core.table import Table
 
     from layz.web import report
 
     narrow = Table(["rule", "violations", "pass"], [{"rule": "RDL.M1.width", "violations": 0, "pass": True}])
     assert report._fitted(narrow) == [narrow]
-    wide = Table(["pair"] + [f"measure_{k}_mV" for k in range(9)], [{"pair": "D1", **{f"measure_{k}_mV": 100.0 + k for k in range(9)}}])
+    wide = Table(["pair"] + [f"measure_{k}_mV" for k in range(9)] + ["pass"], [{"pair": "D1", **{f"measure_{k}_mV": 100.0 + k for k in range(9)}, "pass": False}])
     parts = report._fitted(wide)
-    assert [len(part.columns) for part in parts] == [4, 4, 4] and all(part.columns[0] == "pair" and part.rows[0]["pair"] == "D1" for part in parts)
-    assert [c for part in parts for c in part.columns[1:]] == wide.columns[1:] and parts[2].rows[0]["measure_8_mV"] == 108.0
+    assert [part.columns for part in parts] == [["pair", *(f"measure_{k}_mV" for k in range(5)), "pass"], ["pair", *(f"measure_{k}_mV" for k in range(5, 9)), "pass"]]
+    assert all(part.rows[0]["pair"] == "D1" and part.rows[0]["pass"] is False for part in parts) and parts[1].rows[0]["measure_8_mV"] == 108.0
+
+
+def test_marks_carry_the_keys_their_rows_pick_them_by():
+    """A check's findings as marks: those at one place one mark, which carries every rule it stands
+    for and, where a table lists the findings one by one, each finding's own text; KiCad's parity
+    findings are named as their table names them."""
+    from frida_core.layout import Geometry
+
+    from layz.lvs import run as lvs_run
+    from layz.web import drawing
+
+    board = drawing.Board(Geometry({"M1": [[[(0.0, 0.0), (0.0, 10.0), (100.0, 10.0), (100.0, 0.0)]]]}, (0.0, 0.0, 100.0, 10.0)), {"M1": (0.0, 0.035)}, 1.0, {"M1": "F.Cu"})
+    boxes = [{"rule": "open", "what": "A is split", "box": [12.0, 5.0, 12.0, 5.0]}, {"rule": "short", "what": "B and C are one net", "box": [12.05, 5.0, 12.05, 5.0]}, {"rule": "open", "what": "A is split", "box": [60.0, 5.0, 60.0, 5.0]}, {"rule": "open", "what": "D is split", "box": [90.0, 2.0, 91.0, 3.0]}]
+    by_rule = drawing.marks(boxes, board)  # a table of rules alone
+    assert [mark.keys for mark in by_rule] == [("open", "short"), ("open",), ("open",)] and [mark.rule for mark in by_rule] == ["2 rules", "open", "open"]
+    by_finding = drawing.marks(boxes, board, listed={"A is split", "B and C are one net"})  # and a table of the findings it lists
+    assert [mark.keys for mark in by_finding] == [("open", "short", "A is split", "B and C are one net"), ("open", "A is split"), ("open",)]
+    assert by_finding[1].names() == ("open", "A-is-split")  # as the classes a row and a mark share
+    page, file, keys = drawing.marked(boxes, board, listed={"A is split"})
+    assert keys == ("open", "short", "A is split") and 'class="mark mark-open mark-short mark-A-is-split"' in page and ".row:has(.pick-A-is-split:is(:hover, :focus)) .mark-A-is-split" in page and file.startswith("<svg")
+    kicad = {"schematic_parity": [{"type": "net_conflict", "description": "Pad net differs", "items": [{"description": "Pad 102 [GND] of iVTX1 on F.Cu", "pos": {"x": 549.75, "y": 218.7}}]}, {"type": "missing_footprint", "description": "Missing footprint R9", "items": []}], "unconnected_items": [{"description": "Missing connection", "items": [{"description": "Zone [GND] on B.Cu", "pos": {"x": 121.4, "y": 208.2}}, {"description": "Pad 12 [GND] of J1 on B.Cu", "pos": {"x": 130.0, "y": 208.2}}]}]}
+    rows, places = lvs_run.parity_findings(kicad)
+    assert rows == [["net_conflict", "Pad 102 [GND] of iVTX1 on F.Cu"], ["missing_footprint", "Missing footprint R9"], ["unconnected", "Zone [GND] on B.Cu; Pad 12 [GND] of J1 on B.Cu"]]
+    assert [(m["rule"], m["what"]) for m in places] == [("net_conflict", rows[0][1]), ("unconnected", rows[2][1])] and places[0]["box"] == pytest.approx([549.7, -218.75, 549.8, -218.65])
+
+
+def test_maps_inside_the_copper(tmp_path):
+    """A board's maps per layer: each inside the outline of its nets' copper on that layer (holes
+    and all), a cell under the copper without a value filled from its neighbour, the layers of a
+    side on one colour scale; a grid finer than a thousand cells drawn a thousand across."""
+    import numpy as np
+    from frida_core import axes
+    from frida_core.plot import Figure
+    from shapely.geometry import Polygon, box
+
+    from layz.hyperlynx import plots
+    from layz.web import board as boardfile
+
+    run = tmp_path / "supply"
+    (run / "board").mkdir(parents=True)
+    # two copper layers: on the first a 20 x 4 mm pour of /V with a 4 x 2 mm void, on the second a 10 x 1 mm trace; another net's pour beside them
+    inch = lambda mm: f"{mm / 25.4:.6f}"
+    pour = lambda pid, layer, pts: f'  {{POLYGON T=POUR L="{layer}" ID={pid} X={inch(pts[0][0])} Y={inch(pts[0][1])}\n' + "".join(f"    (LINE X={inch(x)} Y={inch(y)})\n" for x, y in pts) + "  }\n"
+    void = lambda pid, pts: f"  {{POLYVOID ID={pid} X={inch(pts[0][0])} Y={inch(pts[0][1])}\n" + "".join(f"    (LINE X={inch(x)} Y={inch(y)})\n" for x, y in pts) + "  }\n"
+    hyp = '{STACKUP\n  (SIGNAL T=0.001 P=0 C=1.724e-08 L="TOP" M=COPPER)\n  (DIELECTRIC T=0.004 C=4 L="D")\n  (SIGNAL T=0.001 P=0 C=1.724e-08 L="BOT" M=COPPER)\n}\n'
+    hyp += '{NET="/V"\n' + pour(1, "TOP", [(0, 0), (20, 0), (20, 4), (0, 4)]) + void(1, [(8, 1), (12, 1), (12, 3), (8, 3)]) + f'  (SEG X1={inch(2)} Y1={inch(2)} X2={inch(12)} Y2={inch(2)} W={inch(1)} L="BOT")\n}}\n'
+    hyp += '{NET="/OTHER"\n' + pour(2, "TOP", [(0, 5), (20, 5), (20, 6), (0, 6)]) + "}\n"
+    (run / "board" / "b.hyp").write_text(hyp)
+    copper = boardfile.net_copper(boardfile.read(run / "board" / "b.hyp"), {"/V"})
+    assert copper["TOP"].area == pytest.approx(20 * 4 - 4 * 2, rel=1e-4) and copper["BOT"].bounds == pytest.approx((1.5, 1.5, 12.5, 2.5), abs=1e-3)  # its own nets' alone; a trace with its round ends
+
+    ext = [-1.0, 21.0, -1.0, 7.0]  # 44 x 16 cells of 0.5 mm
+    x, y = np.meshgrid(-1.0 + (np.arange(44) + 0.5) * 0.5, -1.0 + (np.arange(16) + 0.5) * 0.5)
+    top = np.where((x > 0) & (x < 20) & (y > 0) & (y < 4) & ~((x > 8) & (x < 12) & (y > 1) & (y < 3)), 1.0 + x, np.nan)
+    top[(x > 4) & (x < 5.5) & (y > 1) & (y < 2.5)] = np.nan  # cells under the copper that hold no value
+    bot = np.where((x > 2) & (x < 12) & (y > 1.5) & (y < 2.5), 50.0, np.nan)
+    spec = plots._layer_maps("drop", "Drop", "Voltage drop (V)", [("Supply: /V", run, {"/V"}, {"TOP": top, "BOT": bot}, ext, {"TOP": (19.75, 2.25)})])
+    assert isinstance(spec, Figure) and spec.share_x and spec.share_y and [p.title for p in spec.panels] == ["Supply, TOP: /V", "Supply, BOT"] and all(p.equal and p.x_label == "x (m)" for p in spec.panels)
+    first, second = (p.heatmap for p in spec.panels)
+    # the outline: the pour's ring and its void's, in metres; the trace's on the other layer
+    assert sorted(len(ring) for ring in first.outline) == [4, 4] and {(round(a * 1e3, 3), round(b * 1e3, 3)) for ring in first.outline for a, b in ring} == {(0, 0), (20, 0), (20, 4), (0, 4), (8, 1), (12, 1), (12, 3), (8, 3)}
+    (trace,) = second.outline
+    assert Polygon(trace).area * 1e6 == pytest.approx(10 * 1 + np.pi * 0.25, rel=0.05) and box(1.5e-3, 1.5e-3, 12.5e-3, 2.5e-3).buffer(1e-5).contains(Polygon(trace))
+    # under the copper every cell holds a value (those without: their nearest neighbour's), far from it none but the two that hold the side's range
+    z = np.array([[np.nan if v is None else v for v in row] for row in first.z])
+    on = (x > 0) & (x < 20) & (y > 0) & (y < 4) & ~((x > 8) & (x < 12) & (y > 1) & (y < 3))
+    assert np.isfinite(z[on]).all() and z[(x > 4) & (x < 5.5) & (y > 1) & (y < 2.5)].min() >= 1.0 + 3.5 and z[(x > 4) & (x < 5.5) & (y > 1) & (y < 2.5)].max() <= 1.0 + 6.0
+    assert np.isfinite(z[(y > 5.5)]).sum() == 2  # nothing on the other net's pour
+    scales = [axes.heatmap_scale(h) for h in (first, second)]
+    assert all((s.low, s.high) == (pytest.approx(1.25), pytest.approx(50.0)) for s in scales)  # one colour scale to the side's layers
+    assert len(spec.panels[0].shapes) == 1 and not spec.panels[1].shapes and max(spec.panels[0].shapes[0].x) == pytest.approx(19.75e-3 + 0.012 * 22e-3)  # the ringed place
+    # a copper that does not cover what the map holds: the layer as its cells, without an outline
+    loose = plots._layer_maps("drop", "Drop", "Voltage drop (V)", [("Supply", run, {"/OTHER"}, {"TOP": top}, ext, {})])
+    assert loose.heatmap.outline == [] and loose.heatmap.z[4][30] == pytest.approx(15.25) and np.isnan(loose.heatmap.z[4][10])  # its cells as they are
+    grid, wider = plots._pooled(np.arange(3 * 2500, dtype=float).reshape(3, 2500), [0.0, 250.0, 0.0, 3.0])
+    assert grid.shape == (3, 834) and wider == pytest.approx([0.0, 250.2, 0.0, 3.0]) and grid[0, 0] == 2.0 and grid[2, 833] == 3 * 2500 - 1
 
 
 def test_kicad_drawings_and_theme(tmp_path):
@@ -715,6 +806,7 @@ def test_kicad_drawings_and_theme(tmp_path):
     both = drawing.kicad(light, dark, "schematic: top")
     assert both.startswith('<picture><source media="(prefers-color-scheme: dark)" srcset="data:image/svg+xml;base64,') and both.count("data:image/svg+xml;base64,") == 2 and 'alt="schematic: top"' in both and "http" not in both
     assert drawing.kicad(light, None, "board").startswith('<img class="paper" alt="board" src="data:image/svg+xml;base64,')
+    assert drawing.kicad(light, dark, "schematic: top", wide=True).startswith("<style>.row > .wide:has(.full:checked) img { max-width: none; }</style><picture>")  # a step's wide part: its full-size box acts on the image
     theme = layout.board_theme(["F.Cu", "In1.Cu", "B.Cu"], dark=False)
     hexed = lambda rgb: "#{:02X}{:02X}{:02X}".format(*(int(v) for v in re.findall(r"\d+", rgb)))
     assert theme["meta"]["name"] == "layz_adwaita_light" and {k: hexed(v) for k, v in theme["board"]["copper"].items()} == {"f": palette.layer("M3").fill(Scheme.LIGHT), "in1": palette.layer("M2").fill(Scheme.LIGHT), "b": palette.layer("M1").fill(Scheme.LIGHT)}
