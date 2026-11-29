@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import math
+from collections.abc import Collection
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
@@ -114,19 +115,25 @@ def views(name: str, b: Board) -> tuple[str, str]:
     return layout.legend(keys) + layout.views(name, shown), layout.top(b.geometry)
 
 
-def marks(boxes: list[dict], b: Board) -> list[Mark]:
-    """A check's findings (markers.json: rule, box in mm) as marks on a layout: each at least
+def marks(boxes: list[dict], b: Board, listed: Collection[str] = ()) -> list[Mark]:
+    """A check's findings (markers.json: rule, what, box in mm) as marks on a layout: each at least
     five pixels of the drawing across, those at one place one mark (its rule named; of several,
     their number), at most MOST_MARKS of them. Beyond a dozen marks a name stands at its first
-    mark alone (on every one they would cover each other)."""
+    mark alone (on every one they would cover each other).
+
+    A mark's keys are what a table's rows pick it by (frida_core.pick): every rule it stands for
+    (a table of rules: each row its rule's marks), and each of its findings' own text where a table
+    lists the findings one by one (``listed``: the texts it lists; each row its own marks)."""
     least = 0.008 * (b.geometry.box[2] - b.geometry.box[0])
     places: dict[tuple[int, int], dict] = {}
     for m in boxes:
         left, bottom, right, top = m["box"]
         cx, cy = (left + right) / 2, (bottom + top) / 2
-        place = places.setdefault((round(cx / least), round(cy / least)), {"rules": [], "box": [cx, cy, cx, cy]})
+        place = places.setdefault((round(cx / least), round(cy / least)), {"rules": [], "whats": [], "box": [cx, cy, cx, cy]})
         if m["rule"] not in place["rules"]:
             place["rules"].append(m["rule"])
+        if m.get("what") in listed and m["what"] not in place["whats"]:
+            place["whats"].append(m["what"])
         place["box"] = [min(place["box"][0], left), min(place["box"][1], bottom), max(place["box"][2], right), max(place["box"][3], top)]
     found, named = [], set()
     for place in list(places.values())[:MOST_MARKS]:
@@ -134,15 +141,18 @@ def marks(boxes: list[dict], b: Board) -> list[Mark]:
         cx, cy, w, h = (left + right) / 2, (bottom + top) / 2, max(right - left, least), max(top - bottom, least)
         rules = place["rules"]
         text = rules[0] if len(rules) == 1 else f"{len(rules)} rules"
-        found.append(Mark("" if len(places) > 12 and text in named else text, [(cx - w / 2, cy - h / 2), (cx - w / 2, cy + h / 2), (cx + w / 2, cy + h / 2), (cx + w / 2, cy - h / 2)]))
+        ring = [(cx - w / 2, cy - h / 2), (cx - w / 2, cy + h / 2), (cx + w / 2, cy + h / 2), (cx + w / 2, cy - h / 2)]
+        found.append(Mark("" if len(places) > 12 and text in named else text, ring, keys=(*rules, *place["whats"])))
         named.add(text)
     return found
 
 
-def marked(boxes: list[dict], b: Board) -> tuple[str, str]:
-    """A layout from above, faded, a check's findings marked on it: for a page, and for Markdown."""
-    found = marks(boxes, b)
-    return layout.top(b.geometry, marks=found, faded=True, standalone=False), layout.top(b.geometry, marks=found, faded=True)
+def marked(boxes: list[dict], b: Board, listed: Collection[str] = ()) -> tuple[str, str, tuple[str, ...]]:
+    """A layout from above, faded, a check's findings marked on it: for a page, for Markdown, and
+    the keys its marks carry (what the step's tables' rows can pick)."""
+    found = marks(boxes, b, listed)
+    keys = tuple(dict.fromkeys(key for mark in found for key in mark.keys))
+    return layout.top(b.geometry, marks=found, faded=True, standalone=False), layout.top(b.geometry, marks=found, faded=True), keys
 
 
 def kicad(light: Path, dark: Path | None, about: str) -> str:

@@ -78,7 +78,7 @@ def build(folder: Path) -> Report:
         tables += _tables(out)
         if t.get("error") and len(t["error"]) > 90:  # longer than the summary holds: whole, here
             tables.append(Table(["error"], [{"error": t["error"]}]))
-        marked = _marked(out, t["name"], source, on_board, keys)
+        marked = _marked(out, t["name"], source, on_board, keys, tables)
         shown += [marked] if marked else []
         shown += _figures(out)
         steps.append(Step(t["name"], STATUS.get(t["status"]), _result(t, tables, folder), t.get("seconds"), tables, shown))
@@ -122,17 +122,29 @@ def _views(name: str, about: str, b: dict, keys: list[str]) -> Drawing:
     return Drawing(name, about, page, file)
 
 
-def _marked(out: Path, name: str, source: dict | None, on_board: dict | None, keys: list[str]) -> Drawing | None:
-    """A check's findings (the step's markers.json) marked on the layout they are on."""
+def _marked(out: Path, name: str, source: dict | None, on_board: dict | None, keys: list[str], tables: list[Table]) -> Drawing | None:
+    """A check's findings (the step's markers.json) marked on the layout they are on, and the
+    step's tables tied to the marks (``Table.link``; frida_core.pick): a table that lists the
+    findings one by one (a ``what`` column) by each finding's text, so that a row picks its own
+    marks; a table of rules or kinds (its first column) by the rule, a row all of its marks."""
     if not (out / "markers.json").is_file():
         return None
     found = json.loads((out / "markers.json").read_text())
     b = on_board if found.get("on") == "board" else source or on_board
     if not found.get("boxes") or b is None:
         return None
+    rules, texts = {str(m["rule"]) for m in found["boxes"]}, {m.get("what") for m in found["boxes"]}
+    listed: set[str] = set()
+    for table in tables:
+        if "what" in table.columns:
+            mine = {row["what"] for row in table.rows if isinstance(row.get("what"), str)} & texts
+            listed |= mine
+            table.link = "what" if mine else table.link
+        elif table.columns and {str(row.get(table.columns[0])) for row in table.rows} & rules:
+            table.link = table.columns[0]
     keys += [key for key in b["drawn"].keys if key not in keys]
-    page, file = drawing.marked(found["boxes"], b["drawn"])
-    return Drawing(f"{name}-findings", f"{name}: findings on the layout", page, file)
+    page, file, picked = drawing.marked(found["boxes"], b["drawn"], listed)
+    return Drawing(f"{name}-findings", f"{name}: findings on the layout", page, file, keys=picked)
 
 
 def _stack(b: dict) -> Table:

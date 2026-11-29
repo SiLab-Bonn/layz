@@ -69,11 +69,14 @@ def board(pcb: Path, out: Path, *, refill_zones: bool) -> Path:
     if log.run("kicad-cli", [cli, "pcb", "drc", "--format", "json", "--schematic-parity", "--severity-all", "--units", "mm", "-o", str(report), *(["--refill-zones"] if refill_zones else []), str(pcb)]):
         raise SystemExit("kicad-cli pcb drc --schematic-parity failed")
     d = json.loads(report.read_text())
+    # each finding: its kind, what it says (the items it names), and KiCad's record of it
+    found = [(p["type"], "; ".join(i["description"] for i in p.get("items", [])) or p["description"], p) for p in d["schematic_parity"]]
+    found += [("unconnected", "; ".join(i["description"] for i in u.get("items", [])), u) for u in d["unconnected_items"]]
     with open(out / "parity.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["kind", "what"])
-        w.writerows([p["type"], "; ".join(i["description"] for i in p.get("items", [])) or p["description"]] for p in d["schematic_parity"])
-        w.writerows(["unconnected", "; ".join(i["description"] for i in u.get("items", []))] for u in d["unconnected_items"])
-    boxes = [{"rule": kind, "what": v.get("description", ""), "box": [i["pos"]["x"] - 0.05, -i["pos"]["y"] - 0.05, i["pos"]["x"] + 0.05, -i["pos"]["y"] + 0.05]} for kind, vs in (("parity", d["schematic_parity"]), ("unconnected", d["unconnected_items"])) for v in vs for i in v.get("items", [])[:1] if "pos" in i]
+        w.writerows([kind, what] for kind, what, _ in found)
+    # its place on the board (its first item's), named as parity.csv names it: the report's rows pick it
+    boxes = [{"rule": kind, "what": what, "box": [i["pos"]["x"] - 0.05, -i["pos"]["y"] - 0.05, i["pos"]["x"] + 0.05, -i["pos"]["y"] + 0.05]} for kind, what, v in found for i in v.get("items", [])[:1] if "pos" in i]
     (out / "markers.json").write_text(json.dumps({"on": "board", "boxes": boxes}))
     return out
