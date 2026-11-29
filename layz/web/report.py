@@ -7,7 +7,8 @@ mounted over SFTP too).
 First a summary of the flow's steps (status, result, time), then each step as a row: at the left
 its tables (the CSVs it wrote, the board's facts and stack), at the right what it made: its
 figures (the specs layz.figures wrote), the layout from above and as solids, a check's findings
-marked on the layout, KiCad's drawing of the schematic or board.
+marked on the layout (a row of the check's table picks its marks), KiCad's drawing of the
+schematic or board.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from layz.web import drawing
 
 STATUS = {"ok": Status.OK, "warnings": Status.WARNINGS, "errors": Status.ERRORS, "failed": Status.FAILED, "skipped": Status.SKIPPED, "pending": Status.NOT_RUN}
 MOST_ROWS = 60  # a longer table: a check's cut to this many rows, a listing (no pass, no finding) left to its file
-WIDEST = 480  # px a table may take: the page's left column, down to a window some 1200 px wide
+WIDEST = 680  # px a table may take: the page's left column at its full width (43rem; on a printed sheet 44rem)
 
 
 def write(folder: Path) -> Path:
@@ -75,13 +76,14 @@ def build(folder: Path) -> Report:
         if t["name"] == board_step:  # the board HyperLynx simulates; its stack where no layout showed it
             tables += [_facts(on_board, run)] + ([] if source else [_stack(on_board)]) + _counts(on_board)
             shown.append(_views("board", "board, from above", on_board, keys))
-        tables += _tables(out)
+        own = _tables(out)  # the step's own tables, whole: what its result counts
+        tables += [part for table in own for part in _fitted(table)]
         if t.get("error") and len(t["error"]) > 90:  # longer than the summary holds: whole, here
             tables.append(Table(["error"], [{"error": t["error"]}]))
         marked = _marked(out, t["name"], source, on_board, keys, tables)
         shown += [marked] if marked else []
         shown += _figures(out)
-        steps.append(Step(t["name"], STATUS.get(t["status"]), _result(t, tables, folder), t.get("seconds"), tables, shown))
+        steps.append(Step(t["name"], STATUS.get(t["status"]), _result(t, own, folder), t.get("seconds"), tables, shown))
     flow = _short(run.get("flow", ""), folder)
     return Report(title=folder.name, line=" · ".join(x for x in (flow, run.get("started", "")) if x), steps=steps, layers=tuple(keys))
 
@@ -257,7 +259,9 @@ def _fitted(table: Table) -> list[Table]:
     """A table as the page's left column holds it: itself, or where it is wider than WIDEST (a
     number stays on one line, so its column is as wide as its name), several tables one under
     another, as few as hold it and about as wide as each other, each with the columns that name
-    a row (the first, and the second where no numbers stand before it)."""
+    a row (the first, and the second where no numbers stand before it). The page would scroll a
+    wider table inside its column, and on paper let it run under the figures. The ``pass`` column
+    (not shown: a row that failed is coloured) goes with every part."""
     from frida_core.table import shown
 
     def width(column: str) -> float:
@@ -265,10 +269,12 @@ def _fitted(table: Table) -> list[Table]:
         longest = max((len(cell) for cell in cells), default=0) if table.numeric(column) else max((len(word) for cell in cells for word in cell.split()), default=0)
         return 8.0 * max(len(column), longest) + 17
 
-    keys = table.columns[: 1 if table.numeric(table.columns[0]) or len(table.columns) < 2 or table.numeric(table.columns[1]) else 2]
-    rest = table.columns[len(keys) :]
+    seen = [c for c in table.columns if c != "pass"]
+    verdict = [c for c in table.columns if c == "pass"]
+    keys = seen[: 1 if table.numeric(seen[0]) or len(seen) < 2 or table.numeric(seen[1]) else 2]
+    rest = seen[len(keys) :]
     room = WIDEST - sum(width(c) for c in keys)
-    if sum(width(c) for c in table.columns) <= WIDEST or len(rest) < 2:
+    if sum(width(c) for c in seen) <= WIDEST or len(rest) < 2:
         return [table]
 
     def packed(most: float) -> list[list[str]]:
@@ -286,7 +292,7 @@ def _fitted(table: Table) -> list[Table]:
         if len(even) == len(parts):
             parts = even
             break
-    return [Table(keys + part, [{c: row.get(c) for c in keys + part} for row in table.rows]) for part in parts]
+    return [Table(keys + part + verdict, [{c: row.get(c) for c in keys + part + verdict} for row in table.rows]) for part in parts]
 
 
 def _tables(out: Path) -> list[Table]:
@@ -294,8 +300,7 @@ def _tables(out: Path) -> list[Table]:
     order it wrote them, lists of findings last; without one another holds with more columns
     (DRC's rules.csv beside violations.csv). A table longer than MOST_ROWS: a check's or a
     list of findings is cut there, its last row saying how many more its file holds; a plain
-    listing (every pin, every resistance) is left to its file. One wider than the page's left
-    column: in parts (_fitted)."""
+    listing (every pin, every resistance) is left to its file."""
     if not out.is_dir():
         return []
     read = []
@@ -315,7 +320,7 @@ def _tables(out: Path) -> list[Table]:
         body = [dict(zip(head, (_cell(c) for c in row))) for row in rows[:MOST_ROWS]]
         if len(rows) > MOST_ROWS:
             body.append({head[0]: f"… {len(rows) - MOST_ROWS} more in {f.name}"})
-        tables += _fitted(Table(head, body))
+        tables.append(Table(head, body))
     return tables
 
 
