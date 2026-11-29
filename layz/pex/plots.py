@@ -1,34 +1,24 @@
-"""Plots of a `layz.pex.run` folder, in layz.plotstyle."""
+"""Plots of a `layz.pex.run` folder: figure specs (frida_core.plot), written through layz.figures."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib as mpl
-import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import LogNorm
+from frida_core.plot import Heatmap, Plot
 
+from layz import figures
 from layz.pex.analysis import matrix as read_matrix
-from layz.plotstyle import DENSITY_COLOR_MAP, PLOT_STYLE, save_figure
 
 
-@mpl.rc_context(PLOT_STYLE)
 def matrix(run: Path, out: Path) -> list[Path]:
-    """The capacitance matrix as a map: totals on the diagonal, mutuals off it (fF, log scale)."""
+    """The capacitance matrix as a map (capacitance_matrix): totals on the diagonal, mutuals off
+    it, coloured by decade, the first conductor's row on top; each cell's value written in it
+    where there are at most 16 conductors."""
     names, C = read_matrix(run)
-    M = np.abs(np.array(C))
+    M = np.abs(np.array(C)) * 1e-15  # fF -> F
     n = len(names)
-    size = max(3.5, 0.45 * n + 1.5)
-    fig, ax = plt.subplots(figsize=(size + 1.2, size))
-    positive = M[M > 0]
-    im = ax.imshow(np.where(M > 0, M, np.nan), cmap=DENSITY_COLOR_MAP, norm=LogNorm(vmin=positive.min(), vmax=positive.max()) if positive.size else None)
-    fig.colorbar(im, ax=ax, label="capacitance (fF): total on the diagonal, mutual off it")
-    ax.set_xticks(range(n), names, rotation=60, ha="right")
-    ax.set_yticks(range(n), names)
-    if n <= 16:
-        for i in range(n):
-            for j in range(n):
-                ax.text(j, i, f"{M[i, j]:.3g}", ha="center", va="center", fontsize=6, color="white")
-    ax.set_title(f"{run.name}: capacitance matrix")
-    return list(save_figure(fig, out / "capacitance_matrix"))
+    edges = [i - 0.5 for i in range(n + 1)]
+    z = np.where(M > 0, M, np.nan)[::-1]  # a map's rows count from the bottom
+    heatmap = Heatmap(x=edges, y=edges, z=z.tolist(), label="Capacitance (F)", log=True, annotate=n <= 16)
+    return figures.write(Plot(name="capacitance_matrix", title=f"{run.name}: capacitance matrix", x_label="Conductor", y_label="Conductor", x=[], series={}, x_labels=names, y_labels=names[::-1], heatmap=heatmap), out / "capacitance_matrix")
