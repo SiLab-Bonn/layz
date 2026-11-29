@@ -54,7 +54,7 @@ def drc(layout: Path, out: Path, *, kit: str, suite: str, topcell: str | None, t
 
 def markers(report: Path) -> list[dict]:
     """Each violation of a KLayout marker database as a box (mm, the layout's coordinates), with
-    its rule and message: for the viewer to mark on the layout."""
+    its rule and message: for the report to mark on the layout."""
     import klayout.db  # noqa: F401  (binds the geometry types the values return)
     import klayout.rdb as krdb
 

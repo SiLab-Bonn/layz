@@ -2,7 +2,7 @@
 
     layz run FLOW      a design's flow, every step: FLOW is its flow.py, or the folder with it
     layz drc lvs FLOW  only those steps of it (any of its targets; setup first, always)
-    layz web           the runs in a browser: http://HOST:8003/
+    layz web           the runs' reports in a browser: http://HOST:8003/
     layz doctor        which external tools this machine has, then the tests
 
 A flow.py names its layout (GDS or KiCad board), stack, schematic and limits, and runs its

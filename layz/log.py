@@ -8,7 +8,7 @@ The level is the tool's own when it gives one ([INFO], WARNING:, Error ...), els
 the words (error, fail, fatal, traceback: ERROR; warn: WARN), else INFO. Colours on a terminal
 (NO_COLOR turns them off). External tools run through ``run``, which also writes their output
 to a log file when given one; layz's own prints, inside a flow's targets, through ``capture``.
-A flow's run also goes to results/<design>/run.log (``FILE``), which `layz web` shows per target.
+A flow's run also goes to results/<design>/run.log (``FILE``), each step's lines to its own log.txt.
 """
 
 from __future__ import annotations

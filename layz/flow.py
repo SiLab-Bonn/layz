@@ -5,8 +5,8 @@
     layz drc lvs designs/ivtx_rdl                 only these steps (and setup, first: the inputs);
                                                   the others keep their last run's results
 
-At the end, the run's page is written as a file, results/NAME/report.html: open it in a browser
-as it is (`layz web` shows the same page served).
+At the end, the run's report is written, results/NAME/report.html (and report.md): open the page
+in a browser as it is (`layz web` serves the same file).
 
 A design's flow.py defines each step as a function without arguments or return value,
 decorated with ``@target``; the function names its own inputs (layout, stack, schematic) and
@@ -67,18 +67,18 @@ def load(flow: Path) -> dict[str, Callable[[], None]]:
     return dict(TARGETS)
 
 
-INPUTS = ("LAYOUT", "STACK", "SCHEMATIC")  # what a flow's setup names as its inputs, for the viewer
+INPUTS = ("LAYOUT", "STACK", "SCHEMATIC")  # what a flow's setup names as its inputs, for the report
 
 
 class Skip(Exception):
     """Raised by a target that can't run with these inputs (``raise Skip("no KiCad board")``):
-    the run notes it as skipped, and goes on."""  # what a flow's setup names, for the viewer
+    the run notes it as skipped, and goes on."""
 
 
 def run_targets(targets: dict[str, Callable[[], None]], record: Path | None = None, only: set[str] | None = None) -> str | None:
     """Run every target in order (with ``only``, those of them); the name of the one that failed,
     if one did. With ``record``, write the run there as it goes (run.json: the targets with status
-    and time, the inputs setup named), which `layz web` shows; targets not run keep what the last
+    and time, the inputs setup named), which the report shows; targets not run keep what the last
     run recorded of them."""
     last = {}
     if only is not None and record is not None and record.exists():
@@ -142,7 +142,8 @@ def run_targets(targets: dict[str, Callable[[], None]], record: Path | None = No
 def main(argv: list[str]) -> int:
     """`layz run FLOW [TARGET ...]`: FLOW is a flow.py, or the folder with it; TARGETs, the steps to
     run (setup, the first, always), else all. The run is recorded in the flow's RESULTS folder
-    (else results/<the flow's folder>), run.json, and written as a page, report.html, next to it."""
+    (else results/<the flow's folder>), run.json, and written as a report (report.html, report.md)
+    next to it."""
     flow = Path(argv[0])
     if flow.is_dir():
         flow = flow / "flow.py"
@@ -173,7 +174,7 @@ def main(argv: list[str]) -> int:
     tally = {st: [t["name"] for t in ran if t["status"] == st] for st in ("errors", "warnings")}
     summary = f"stopped at {failed}" if failed else ("every step ran" if only is None else f"{', '.join(n for n in found if n in only)} ran") + "".join(f"; {', '.join(n)} with {st}" for st, n in tally.items() if n)
     (log.error if failed else log.warn if any(tally.values()) else log.info)("flow", f"{flow.resolve().parent.name}: {summary}; results in {record.parent}")
-    try:  # the run as a page to open from the file manager, without `layz web`
+    try:  # the run as a page to open from the file manager (layz.web.report)
         from layz.web import report
 
         log.info("flow", f"report: {report.write(record.parent).resolve()}")
