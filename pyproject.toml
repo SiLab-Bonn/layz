@@ -22,8 +22,11 @@ dependencies = [
     "klayout-pex>=0.7.0",  # layz.pex: 3-D model builder for FasterCap
     "numpy",
     "scipy",               # layz.hyperlynx.drop: the voltage-drop map (shortest paths)
-    "matplotlib>=3.11",    # rc legend.linewidth (plotstyle.py); a system 3.10 would otherwise do
-    "plotly",
+    "matplotlib>=3.11",    # frida-core's PDF renderer (frida_core.mpl), layz.field's outlines
+    # FRIDA's core (the figure notation and its SVG/PDF renderers, the palette, tables, layout
+    # drawings, the report): the branch's archive until it is merged, then pinned to a commit.
+    # The repository's archive, not its git URL: pip then fetches no git submodules.
+    "frida-core @ https://github.com/kcaisley/frida/archive/refs/heads/worktree-unified-reports.zip#subdirectory=frida_core",
     "pytest",              # layz doctor runs the test suite
 ]
 # KiCad's `pcbnew` module isn't on PyPI: it comes with the KiCad package, so install.sh makes the
