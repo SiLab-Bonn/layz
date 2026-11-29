@@ -21,6 +21,7 @@ import warnings
 from pathlib import Path
 
 import numpy as np
+from frida_core import axes
 from frida_core.plot import Figure, Heatmap, Marker, Note, Plot, Points, SecondAxis, Shape
 
 from layz import figures
@@ -187,9 +188,12 @@ def plot_dc(run: Path, out: Path, ret: Path | None = None) -> list[Path]:
 
 def _board_plot(name: str, title: str, points: Points) -> Plot:
     """Points on a board from above, x and y in metres: to one scale, unless the points' extent is
-    a strip (longer than three times its width: to scale it would be a sliver of the frame)."""
+    a strip (longer than three times its width: to scale it would be a sliver of the frame) or its
+    axes take different prefixes (x in mm beside y in µm: no one scale to draw)."""
     w, h = (max(v) - min(v) for v in (points.x, points.y))
-    return Plot(name=name, title=title, x_label="x (m)", y_label="y (m)", x=[], series={}, points=[points], equal=max(w, h) <= 3 * min(w, h))
+    spec = Plot(name=name, title=title, x_label="x (m)", y_label="y (m)", x=[], series={}, points=[points], equal=bool(max(w, h) <= 3 * min(w, h)))
+    spec.equal = spec.equal and axes.x_axis(spec).factor == axes.y_axis(spec).factor
+    return spec
 
 
 def _bands(name: str, title: str, label: str, sides: list[tuple[str, dict[str, np.ndarray], list[float], dict[str, tuple[float, float]]]], log: bool = False) -> Plot | Figure:
