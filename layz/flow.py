@@ -12,7 +12,7 @@ A design's flow.py defines each step as a function without arguments or return v
 decorated with ``@target``; the function names its own inputs (layout, stack, schematic) and
 outputs, and does its work by calling layz's Python API, one module per tool, each the same way:
 ``run`` runs the tool into a folder with every option given, ``analysis`` checks the results
-against limits (a table, printed and written as CSV), ``plots`` plots them in layz.plotstyle:
+against limits (a table, printed and written as CSV), ``plots`` plots them as figure specs (layz.figures):
 
     layz.drc.run / analysis                       design rules (gdscheck; KiCad's for boards)
     layz.lvs.run / analysis                       connectivity vs the schematic
