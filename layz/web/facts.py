@@ -1,31 +1,16 @@
-"""A board's facts for the viewer, as one table: thickness, size, area, layers, nets, pins, metal
+"""A board's facts for a run's report, as one table: thickness, size, area, layers, nets, pins, metal
 density and material budget per layer, and the GDS's hierarchy where the board came from one."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-NM = 1e-6  # the union's grid: 1 nm, in mm
-
 
 def _copper_area(b: dict) -> dict[str, float]:
     """Each copper layer's metal area (mm²): its pours, traces and pads merged, overlaps counted once."""
-    import klayout.db as kdb
+    from layz.web.board import NM, copper
 
-    regions = {name: kdb.Region() for name in b["copper"]}
-    for p in b["polys"]:
-        if p["layer"] in regions:
-            poly = kdb.DPolygon([kdb.DPoint(x, y) for x, y in p["pts"]])
-            for hole in p["holes"]:
-                poly.insert_hole([kdb.DPoint(x, y) for x, y in hole])
-            regions[p["layer"]].insert(poly.to_itype(NM))
-    for s in b["segs"]:
-        if s["layer"] in regions and s["w"] > 0:
-            regions[s["layer"]].insert(kdb.DPath([kdb.DPoint(s["x1"], s["y1"]), kdb.DPoint(s["x2"], s["y2"])], s["w"], s["w"] / 2, s["w"] / 2, True).to_itype(NM).polygon())
-    for p in b["pins"]:  # pads: a board's pins are no pours
-        if p["layer"] in regions and p["w"] > 0 and p["h"] > 0:
-            regions[p["layer"]].insert(kdb.DBox(p["x"] - p["w"] / 2, p["y"] - p["h"] / 2, p["x"] + p["w"] / 2, p["y"] + p["h"] / 2).to_itype(NM))
-    return {name: r.merged().area() * NM * NM for name, r in regions.items()}
+    return {name: region.area() * NM * NM for name, region in copper(b).items()}
 
 
 def _hierarchy(gds: Path) -> tuple[int, int]:

@@ -1,5 +1,5 @@
-"""A design's inputs for the viewer: a GDS drawn on its stack's layers (KLayout), a KiCad board or
-schematic as SVG (kicad-cli), a netlist as its nets."""
+"""A design's inputs for its report (layz.web.report): a GDS's copper on its stack's layers
+(KLayout), a KiCad board or schematic as SVG (kicad-cli), a netlist as its nets."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ DARK = {".kicad_sch": "wDark_2", ".kicad_pcb": "nord2_dark"}  # light: KiCad's o
 
 def kicad_svg(path: Path, out: Path, dark: bool) -> list[Path]:
     """A KiCad schematic (every sheet) or board as SVG in ``out`` (kicad-cli), without drawing
-    sheet or background, in the page's colours: Nord themes for dark, KiCad's for light. The
+    sheet or background, for a light or a dark page: Nord themes for dark, KiCad's for light. The
     themes come from layz's own KiCad config folder, so the user's KiCad settings are left alone."""
     import os
 
@@ -96,6 +96,27 @@ def kicad_svg(path: Path, out: Path, dark: bool) -> list[Path]:
     if log.run("kicad-cli", cmd, env={**os.environ, "KICAD_CONFIG_HOME": str(config)}):
         raise FileNotFoundError(f"kicad-cli could not draw {path}")
     return sorted(out.glob("*.svg"))
+
+
+def drawings(src: Path, folder: Path) -> dict[str, list[Path]]:
+    """KiCad's drawings of a schematic or board, {"light": its pages, "dark": the same}, in
+    ``folder``-<file>-<theme>/: made once, again when the file is newer. Without kicad-cli, those
+    made before (none: no drawings)."""
+    out = {}
+    for theme in ("light", "dark"):
+        where = folder.with_name(f"{folder.name}-{src.stem}-{theme}")  # per source: another file, another drawing
+        pages = sorted(where.glob("*.svg"))
+        if not pages or pages[0].stat().st_mtime < src.stat().st_mtime:
+            try:
+                kicad_svg(src, where, dark=theme == "dark")
+            except FileNotFoundError as e:  # no kicad-cli here, or it could not draw the file
+                if not pages:
+                    from layz import log
+
+                    log.warn("layz", f"no drawing of {src.name}: {e}")
+            pages = sorted(where.glob("*.svg"))  # without kicad-cli: what an earlier report drew
+        out[theme] = pages
+    return out
 
 
 def netlist(path: Path) -> list[dict]:

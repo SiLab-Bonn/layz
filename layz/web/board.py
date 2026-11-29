@@ -1,6 +1,6 @@
-"""A board for the viewer: a .hyp read into plain JSON (mm, Y up): its outline, stackup, copper per
-net and layer, traces, vias, pins, and the counts the board panel shows (trace widths, via sizes
-and spans, layers, thickness, size)."""
+"""A board read from its .hyp into plain data (mm, Y up): its outline, stackup, copper per net and
+layer, traces, vias, pins, and its counts (trace widths, via sizes and spans, layers, thickness,
+size); for a run's report (layz.web.report) and the voltage-drop map (layz.hyperlynx.drop)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 MM = 25.4  # .hyp lengths are inches
+NM = 1e-6  # the grid of copper()'s regions: 1 nm, in mm
 _KV = re.compile(r'(\w+)=("[^"]*"|[^\s)]+)')
 
 
@@ -96,3 +97,24 @@ def read(hyp: Path) -> dict:
     ys = [c for s in outline for c in (s[1], s[3])] or [p[1] for q in polys for p in q["pts"]] or [0.0]
     stats = {"copper_layers": len(copper), "thickness_mm": sum(l["thickness_mm"] for l in stackup), "size_mm": [max(xs) - min(xs), max(ys) - min(ys)], "nets": len({x["net"] for x in polys + segs + vias + pins}), "pours": len(polys), "tracks": len(segs), "vias": len(vias), "pins": len(pins), "components": len(devices), "trace_widths": sorted(Counter(round(s["w"], 4) for s in segs).items(), key=lambda kv: -kv[1]), "via_profiles": sorted(Counter(f"{v['d']:.3f} / {v['drill']:.3f}" for v in vias).items(), key=lambda kv: -kv[1]), "via_spans": sorted(spans.items(), key=lambda kv: -kv[1])}
     return {"name": Path(hyp).name, "bbox": [min(xs), min(ys), max(xs), max(ys)], "outline": outline, "stackup": stackup, "copper": copper, "polys": [{k: p[k] for k in ("net", "layer", "pts", "holes")} for p in polys], "segs": segs, "vias": [{k: v[k] for k in ("net", "x", "y", "d", "drill", "layers")} for v in vias], "pins": [{k: p[k] for k in ("net", "ref", "x", "y", "w", "h", "layer")} for p in pins], "stats": stats}
+
+
+def copper(b: dict) -> dict:
+    """Each copper layer's metal as a KLayout region (1 nm grid, mm): its pours, traces and pads
+    merged, overlaps counted once."""
+    import klayout.db as kdb
+
+    regions = {name: kdb.Region() for name in b["copper"]}
+    for p in b["polys"]:
+        if p["layer"] in regions and len(p["pts"]) >= 3:
+            poly = kdb.DPolygon([kdb.DPoint(x, y) for x, y in p["pts"]])
+            for hole in p["holes"]:
+                poly.insert_hole([kdb.DPoint(x, y) for x, y in hole])
+            regions[p["layer"]].insert(poly.to_itype(NM))
+    for s in b["segs"]:
+        if s["layer"] in regions and s["w"] > 0:
+            regions[s["layer"]].insert(kdb.DPath([kdb.DPoint(s["x1"], s["y1"]), kdb.DPoint(s["x2"], s["y2"])], s["w"], s["w"] / 2, s["w"] / 2, True).to_itype(NM).polygon())
+    for p in b["pins"]:  # pads: a board's pins are no pours
+        if p["layer"] in regions and p["w"] > 0 and p["h"] > 0:
+            regions[p["layer"]].insert(kdb.DBox(p["x"] - p["w"] / 2, p["y"] - p["h"] / 2, p["x"] + p["w"] / 2, p["y"] + p["h"] / 2).to_itype(NM))
+    return {name: region.merged() for name, region in regions.items()}
