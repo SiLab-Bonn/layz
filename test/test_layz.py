@@ -850,3 +850,44 @@ def test_kicad_drawings_and_theme(tmp_path):
     assert theme["meta"]["name"] == "layz_adwaita_light" and {k: hexed(v) for k, v in theme["board"]["copper"].items()} == {"f": palette.layer("M3").fill(Scheme.LIGHT), "in1": palette.layer("M2").fill(Scheme.LIGHT), "b": palette.layer("M1").fill(Scheme.LIGHT)}
     assert hexed(layout.board_theme(["F.Cu", "B.Cu"], dark=True)["board"]["copper"]["f"]) == palette.layer("M2").fill(Scheme.DARK)
     assert layout.board_copper(TESTS / "pcb_plates.kicad_pcb") == ["F.Cu", "B.Cu"]
+
+
+def test_a_kicad_schematic_drawn_with_its_nets(tmp_path):
+    """A .kicad_sch drawn here: a symbol placed by its position and rotation (the library's y up),
+    its pins joined to the wires that end on them, a wire's end on another wire's middle joined to
+    it, a label naming its net, a power symbol's value naming its; every wire, pin and label
+    classed by its net, a net's rules lighting it here and its pads on the layout beside it."""
+    from layz.report import schematic
+
+    lib = """(lib_symbols
+  (symbol "Device:R" (pin_numbers (hide yes))
+    (symbol "R_0_1" (rectangle (start -1 -2.54) (end 1 2.54) (stroke (width 0.2)) (fill (type background))))
+    (symbol "R_1_1" (pin passive line (at 0 3.81 270) (length 1.27) (name "~") (number "1")) (pin passive line (at 0 -3.81 90) (length 1.27) (name "~") (number "2"))))
+  (symbol "power:GND" (power)
+    (symbol "GND_1_1" (pin power_in line (at 0 0 270) (length 0) (name "GND") (number "1")))))"""
+    sheet = f"""(kicad_sch (version 20260306) {lib}
+  (symbol (lib_id "Device:R") (at 50 50 90) (unit 1) (property "Reference" "R1" (at 50 46 0)) (property "Value" "10k" (at 50 54 0)))
+  (symbol (lib_id "power:GND") (at 60 40 0) (unit 1) (property "Reference" "#PWR01" (at 60 44 0) (hide yes)) (property "Value" "GND" (at 60 43 0)))
+  (wire (pts (xy 40 50) (xy 46.19 50)))
+  (wire (pts (xy 53.81 50) (xy 60 50)))
+  (wire (pts (xy 60 50) (xy 60 40)))
+  (wire (pts (xy 40 50) (xy 40 60)))
+  (wire (pts (xy 30 55) (xy 40 55)))
+  (junction (at 40 55))
+  (label "IN" (at 30 55 0))
+)"""
+    path = tmp_path / "r.kicad_sch"
+    path.write_text(sheet)
+    read = schematic.read(path)
+    (r1,) = [p for p in read.placed if p.reference == "R1"]
+    ends = {pin.number: end for pin, end, _ in schematic.pins_of(read, r1)}
+    # rotated 90 degrees counter-clockwise on the sheet: pin 1 (up in the library) to the left
+    assert ends["1"] == pytest.approx((46.19, 50.0)) and ends["2"] == pytest.approx((53.81, 50.0))
+    # pin 1 on the wire to x=40, which the label's wire joins at its middle (the junction); pin 2 down to the power symbol
+    assert read.nets == {"IN": [("R1", "1")], "GND": [("R1", "2")]}
+    page = schematic.svg(read)
+    assert page.startswith('<svg class="sch"') and 'class="w n-IN"' in page and 'class="p n-GND"' in page and 'class="l n-IN"' in page
+    assert ":is(.sch:has(.n-IN:hover), .row:has(.layout .net-IN:hover) .sch) :is(.w, .p).n-IN" in page
+    assert ".row:has(.sch .n-IN:hover) .layout .pin.net-IN { display: inline !important; }" in page
+    x, y, w, h = (float(v) for v in re.search(r'viewBox="([^"]+)"', page).group(1).split())
+    assert x == pytest.approx(28.5) and x + w < 63 and y > 35 and "--ink" in schematic.svg(read, standalone=True)  # cropped to what it draws

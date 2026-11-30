@@ -29,32 +29,10 @@ from layz.visual.table import Table
 # the kinds of a step's results (its figures' names before "__"), each a section of the step where
 # it has several: these first, in this order, under these headings; any other kind after them as
 # the step made it, its name its heading
-KINDS = {
-    "dc_voltage_drop": "Voltage drop",
-    "dc_current_density": "Current density",
-    "dc_via_current": "Via current",
-    "dc_loss_map": "Loss",
-    "dc_pin_voltage": "Pin voltages",
-    "tdr": "TDR",
-    "eye": "Eye",
-    "waveforms": "Waveforms",
-    "crosstalk": "Crosstalk",
-    "sparams": "S-parameters",
-}
+KINDS = {"dc_voltage_drop": "Voltage drop", "dc_current_density": "Current density", "dc_via_current": "Via current", "dc_loss_map": "Loss", "dc_pin_voltage": "Pin voltages", "tdr": "TDR", "eye": "Eye", "waveforms": "Waveforms", "crosstalk": "Crosstalk", "sparams": "S-parameters"}
 # the kind each of a step's tables (its CSV's name) goes with; a table of none stays in the step's
 # own row (power integrity's per-net review)
-TABLE_KIND = {
-    "dc_drop": "dc_voltage_drop",
-    "resistance": "dc_voltage_drop",
-    "current_density": "dc_current_density",
-    "dc_loss": "dc_loss_map",
-    "pins": "dc_pin_voltage",
-    "tdr": "tdr",
-    "eyes": "eye",
-    "eyes_clk_cmd": "eye",
-    "crosstalk": "crosstalk",
-    "sparams": "sparams",
-}
+TABLE_KIND = {"dc_drop": "dc_voltage_drop", "resistance": "dc_voltage_drop", "current_density": "dc_current_density", "dc_loss": "dc_loss_map", "pins": "dc_pin_voltage", "tdr": "tdr", "eyes": "eye", "eyes_clk_cmd": "eye", "crosstalk": "crosstalk", "sparams": "sparams"}
 LEFT_OUT = {"dc_pin_voltage"}  # figures a report leaves out (the pins' table holds their values)
 TABLES_LEFT_OUT = {"resistance"}  # tables a report leaves to their files (the per-net table has each net's R min and max)
 ACRONYMS = {"drc": "DRC", "lvs": "LVS", "pex": "PEX", "dc": "DC", "si": "SI", "pi": "PI", "tdr": "TDR", "hyp": "HyperLynx"}
@@ -283,6 +261,26 @@ def _kicad(src: Path, folder: Path, kind: str) -> list[Drawing]:
     return made
 
 
+def _drawn(sch: Path, folder: Path) -> list[Drawing]:
+    """A KiCad schematic drawn here (layz.report.schematic: the page's colours, cropped to what it
+    draws, a net under the pointer lit here and its pads on the layout beside it), its sub-sheets
+    after it; KiCad's own drawing of it where it cannot be read."""
+    from layz import log
+    from layz.report import schematic
+
+    files, made = [sch], []
+    for path in files:  # the sheet, then each sheet it holds, once
+        try:
+            sheet = schematic.read(path)
+        except Exception as e:  # noqa: BLE001 (not drawn here: KiCad's drawing stands in)
+            log.warn("layz", f"report: {path.name} not drawn here ({type(e).__name__}: {e}); KiCad's drawing of it instead")
+            return _kicad(sch, folder, "schematic")
+        name = "schematic" if path == sch else f"schematic-{path.stem}"
+        made.append(Drawing(name, f"schematic: {path.stem}", schematic.svg(sheet), schematic.svg(sheet, standalone=True)))
+        files += [found for found in schematic.sheet_files(path) if found not in files]
+    return made
+
+
 def _schematic(run: dict, folder: Path, tables: list[Table]) -> list[Drawing]:
     """The schematic the setup named (else the one beside a KiCad board): KiCad's drawing of each
     sheet; a netlist's nets as a table."""
@@ -292,7 +290,7 @@ def _schematic(run: dict, folder: Path, tables: list[Table]) -> list[Drawing]:
     lay = Path(inputs.get("layout") or "")
     sch = Path(inputs["schematic"]) if inputs.get("schematic") else lay.with_suffix(".kicad_sch") if lay.suffix == ".kicad_pcb" else Path()
     if sch.suffix == ".kicad_sch":
-        return _kicad(sch, folder, "schematic")
+        return _drawn(sch, folder)
     if sch.is_file():
         nets = [{"net": n["net"], "pins": " ".join(n["pins"])} for n in draw.netlist(sch)]
         tables += [Table(["net", "pins"], nets)] if 0 < len(nets) <= MOST_ROWS else []
