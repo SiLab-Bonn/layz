@@ -657,7 +657,7 @@ def plot_si(runs: list[Path], out: Path, *, at: str | list[str] | None, skip_ui:
         if panels:
             shared = ([f"at {here[0]}"] if len(here) == 1 else []) + [f"{1 / ui / 1e6:.0f} Mb/s"] + ([_label(eyes[0])] if len(eyes) == 1 else [])
             title = f"{'Eye' if len(panels) == 1 else 'Eyes'} {', '.join(shared)}"
-            spec = _shown(panels, _stem("eye", name), title) if len(panels) == 1 else Figure(name=_stem("eye", name), title=title, panels=panels, columns=2 if len(panels) > 2 else 1, share_x=True, share_y=True)
+            spec = _shown(panels, _stem("eye", name), title) if len(panels) == 1 else Figure(name=_stem("eye", name), title=title, panels=panels, columns=2 if len(panels) > 2 else 1, share_x=True, share_y=True, switched=True)
             paths += figures.write(spec, out / _stem("eye", name))
 
     for r in runs:
@@ -777,15 +777,17 @@ def tdr(run: Path, *, rise_ps: float, er_eff: float) -> dict:
 
 def plot_tdr(run: Path, out: Path, *, rise_ps: float, er_eff: float, name: str | None = None) -> list[Path]:
     """TDR (tdr()): impedance, reflection coefficient and voltage over time (bottom) and distance
-    (top: half the way a round trip covers), every port and pair."""
+    (top: half the way a round trip covers), every port and pair; on a page one at a time behind a
+    switch (``Figure.switched``)."""
     r = tdr(run, rise_ps=rise_ps, er_eff=er_eff)
     own = next(iter(r["traces"].values()))["t"]  # every trace on the same times
     # a short line's few time steps joined up to 200 points: drawn as curves, like a long line's
     t = own if len(own) > 100 else np.linspace(own[0], own[-1], 201)
     panels = [Plot(name=key, title="", x_label="Time (s)", y_label=label, x=t.tolist(), series={trace: np.interp(t, own, tr[key]).tolist() for trace, tr in r["traces"].items()}) for key, label in (("Z", "Impedance (Ω)"), ("rho", "Reflection coefficient"), ("V", "TDR voltage (V)"))]
-    panels[0].x2 = SecondAxis("Distance (m)", r["v"] / 2)
+    for panel in panels:  # each shown alone on a page: each its distance along the top
+        panel.x2 = SecondAxis("Distance (m)", r["v"] / 2)
     stem = _stem("tdr", name)
-    return figures.write(Figure(name=stem, title=f"TDR, {r['rise_ps']:.0f} ps step, one-way delay {r['delay_s'] * 1e9:.2f} ns", panels=panels, share_x=True), out / stem)
+    return figures.write(Figure(name=stem, title=f"TDR, {r['rise_ps']:.0f} ps step, one-way delay {r['delay_s'] * 1e9:.2f} ns", panels=panels, share_x=True, switched=True), out / stem)
 
 
 def plot_sparam(run: Path, out: Path, name: str | None = None) -> list[Path]:

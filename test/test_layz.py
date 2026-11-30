@@ -378,6 +378,7 @@ def test_hyperlynx_touchstone_and_plots(tmp_path):
     assert spec["waveforms__D1"].panels[0].x_label == "Time (s)" and spec["sparams__D1"].x_log and next(iter(spec["sparams__D1"].series)).startswith("S11")
     tdr = spec["tdr__D1"]  # impedance, reflection, voltage over one time axis, distance along the top
     assert [p.y_label for p in tdr.panels] == ["Impedance (Ω)", "Reflection coefficient", "TDR voltage (V)"] and tdr.panels[0].x2.label == "Distance (m)" and abs(tdr.panels[0].x2.scale - 2.998e8 / 2 / 2) < 1
+    assert tdr.switched and all(p.x2 is not None and p.x2.label == "Distance (m)" for p in tdr.panels)  # a page shows one at a time, each with its distance
 
 
 def test_figures_write_and_read(tmp_path):
