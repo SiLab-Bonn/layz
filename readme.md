@@ -4,12 +4,13 @@ Layout tools for SiLab's FR4 PCBs, in-house RDL chips (maskless lithography) and
 that connect them, as one command line tool. Install: [docs/install.md](docs/install.md).
 
 ```
-layz --design DESIGN [--from STEP] [--to STEP]   run a design's flow: its steps in order; --from a
-                                                 later step resumes the last run there (setup, the
-                                                 inputs, first), --to stops after STEP
-layz --design DESIGN --view STEP                 a step's output in its tool (KLayout, KiCad, ParaView)
-layz --design DESIGN --report                    the last run's report, written again
-layz --doctor                                    which external tools this machine has, then the tests
+layz --design FLOW [--from STEP] [--to STEP]   run a design's flow (FLOW: the path to its flow.py):
+                                               its steps in order; --from a later step resumes the
+                                               last run there (setup, the inputs, first), --to
+                                               stops after STEP
+layz --design FLOW --view STEP                 a step's output in its tool (KLayout, KiCad, ParaView)
+layz --design FLOW --report                    the last run's report, written again
+layz --doctor                                  which external tools this machine has, then the tests
 ```
 
 Everything else is layz's Python API, which a design's `flow.py` calls, one module per tool:
@@ -102,44 +103,48 @@ the format is in [docs/stacks.md](docs/stacks.md).
 ## Flows
 
 A design's whole flow, from DRC and LVS to SI and power, is the **targets** of its `flow.py`:
-each step a function decorated `@target`, without arguments or return value. A target takes the
-inputs it needs, runs a tool through layz's Python API, checks the results against the design's
+each step a function decorated `@target`, without arguments. The file has no module-level names:
+each target names everything it uses itself (paths, pins, models, limits), even where that
+repeats another, runs a tool through layz's Python API, checks the results against the design's
 limits and plots them into its own output folder. `layz --design` runs them in the file's order and
 stops at the first that fails:
 
 ```sh
 export MGLS_LICENSE_FILE=27504@nexus.physik.uni-bonn.de   # HyperLynx's license server
-layz --design ivtx_rdl                                 # its flow.py: every target, in order
-layz --design path/to/flow.py                                  # a flow file elsewhere
+layz --design designs/ivtx_rdl/flow.py                  # every target, in order, from any folder
 ```
 
-The first target, `setup`, names the inputs (as globals the later targets read): the layout (a
-GDS or a KiCad board), its stack, the schematic, the board HyperLynx simulates. One from
+The first target, `setup`, says where the run goes and names the inputs, by returning them: the
+results folder, the layout (a GDS or a KiCad board), its stack, the schematic; the run records
+them (run.json) for the report, and remembers the folder for `--report` and `--view`. A target
+that makes the board HyperLynx simulates returns `{"board": path}`. From
 [designs/ivtx_rdl/flow.py](designs/ivtx_rdl/flow.py):
 
 ```python
+import shutil
 from pathlib import Path
 from layz.drc import analysis as drc_analysis
 from layz.drc import run as drc_run
 from layz.flow import target
 
-HERE = Path(__file__).parent
-RESULTS = Path("results/ivtx_rdl")
-
 
 @target
 def setup():
-    """The inputs: the layout, its stack and schematic."""
-    global LAYOUT, STACK, SCHEMATIC
-    LAYOUT = HERE / "obelix1_ivtx_ladder_v2.gds"
-    STACK = "uni-bonn-rdl"  # tech/uni-bonn-rdl/stack.toml
-    SCHEMATIC = HERE / "obelix1_ivtx_ladder_f.kicad_sch"
+    """The inputs: Andreas' latest layout and schematic, the RDL's stack."""
+    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"  # this clone's results
+    inputs = results / "setup" / "inputs"
+    inputs.mkdir(parents=True, exist_ok=True)
+    layout = Path(shutil.copy2("/users/aulm/ivtx/RDL/obelix1_ivtx_ladder_v2.gds", inputs))
+    schematic = Path(shutil.copy2("/users/aulm/ivtx/RDL/obelix1_ivtx_ladder_v2.kicad_sch", inputs))
+    return {"results": results, "layout": layout, "stack": "uni-bonn-rdl", "schematic": schematic}
 
 
 @target
 def drc():
     """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/uni-bonn-rdl)."""
-    checked = drc_run.drc(LAYOUT, RESULTS / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
+    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"
+    layout = results / "setup" / "inputs" / "obelix1_ivtx_ladder_v2.gds"
+    checked = drc_run.drc(layout, results / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
     drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
 ```
 

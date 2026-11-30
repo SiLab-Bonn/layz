@@ -6,12 +6,12 @@ all through layz's generic API. `flow.py` reads top to bottom, step by step, lik
 flow script; it only names this design's files, nets, pins and aggressors.
 
 ```sh
-layz --design ivtx_rdl                       # every target, in order (HyperLynx: juno, jupiter)
+layz --design designs/ivtx_rdl/flow.py       # every target, in order (HyperLynx: juno, jupiter)
 ```
 
 `board` writes the HyperLynx board from Andreas' KiCad export for now: from the GDS itself it
 would stop until every net there has a net label on its pin layer (the GDS's labels are on 80/7
-today), and `lvs` checks no net until then. Once they are, `setup` sets `BOARD_SOURCE = LAYOUT`.
+today), and `lvs` checks no net until then. Once they are, `board` takes the GDS as its source.
 
 Each target names its inputs and limits itself, runs, checks and plots into its folder in
 `results/ivtx_rdl/`:

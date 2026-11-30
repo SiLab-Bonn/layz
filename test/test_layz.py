@@ -26,7 +26,7 @@ needs_fastercap = pytest.mark.skipif(not HAVE_FASTERCAP, reason="FasterCap not o
 def test_cli_lists_commands(capsys):
     assert cli.main(["--help"]) == 0
     out = capsys.readouterr().out
-    assert "layz --design DESIGN" in out and "layz --doctor" in out and "--view STEP" in out
+    assert "layz --design FLOW" in out and "layz --doctor" in out and "--view STEP" in out
     with pytest.raises(SystemExit) as refused:  # no other commands
         cli.main(["drc"])
     assert refused.value.code == 2
@@ -511,12 +511,16 @@ def test_flow_targets(tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)  # the run is recorded in ./results/
     from layz import flow as targets
 
+    monkeypatch.setattr(targets, "INDEX", tmp_path / "runs.json")
+
     flow = tmp_path / "flow.py"
     flow.write_text('from layz.flow import target\nDONE = []\n\n@target\ndef first():\n    """One."""\n    DONE.append("first")\n\n@target\ndef second():\n    """Two, after first."""\n    if "first" not in DONE:\n        first()\n    (DONE.append("second"), open(__file__ + ".out", "w").write(" ".join(DONE)))\n\n@target\ndef third():\n    """Fails."""\n    raise SystemExit("broken")\n\n@target\ndef fourth():\n    """After the failure."""\n    open(__file__ + ".4", "w").write("ran")\n')
     assert targets.run(flow) == 1  # every target in order, stopping at the failing third
     assert (tmp_path / "flow.py.out").read_text() == "first second" and not (tmp_path / "flow.py.4").exists()
     assert "first, second, third, fourth" in capsys.readouterr().out
-    assert cli.main(["--design", str(tmp_path)]) == 1  # the folder with flow.py
+    assert cli.main(["--design", str(flow)]) == 1  # the path to the flow.py
+    with pytest.raises(SystemExit):  # not its folder
+        cli.main(["--design", str(tmp_path)])
     import json
 
     run = json.loads((tmp_path / "results" / tmp_path.name / "run.json").read_text())
@@ -548,9 +552,31 @@ def test_flows_call_existing_api(flow):
     assert not missing
 
 
+def test_flow_returns(tmp_path, monkeypatch):
+    """setup returns where the run goes and its inputs, the board step the board: run.json has them,
+    and --report finds the folder again from anywhere."""
+    import json
+
+    from layz import flow as targets
+
+    monkeypatch.setattr(targets, "INDEX", tmp_path / "runs.json")
+    out = tmp_path / "elsewhere"
+    flow = tmp_path / "design" / "flow.py"
+    flow.parent.mkdir()
+    flow.write_text(f'from pathlib import Path\nfrom layz.flow import target\n\n@target\ndef setup():\n    return {{"results": Path({str(out)!r}), "layout": "a.gds", "stack": "uni-bonn-rdl", "schematic": "a.kicad_sch"}}\n\n@target\ndef board():\n    return {{"board": Path({str(out)!r}) / "board" / "a.hyp"}}\n')
+    monkeypatch.chdir(tmp_path)
+    assert targets.run(flow) == 0
+    run = json.loads((out / "run.json").read_text())
+    assert run["inputs"] == {"layout": "a.gds", "stack": "uni-bonn-rdl", "schematic": "a.kicad_sch"} and run["board"].endswith("board/a.hyp")
+    assert (out / "run.log").exists() and not (tmp_path / "results").exists()
+    monkeypatch.chdir(tmp_path / "design")
+    assert targets.results_of(targets.load(flow), flow) == out.resolve()
+
+
 def test_flow_skip(tmp_path, monkeypatch):
     from layz import flow as targets
 
+    monkeypatch.setattr(targets, "INDEX", tmp_path / "runs.json")
     monkeypatch.chdir(tmp_path)
     (tmp_path / "flow.py").write_text('from layz.flow import Skip, target\n\n@target\ndef a():\n    raise Skip("no board")\n\n@target\ndef b():\n    open("b.ran", "w").write("")\n')
     assert targets.run(tmp_path / "flow.py") == 0 and (tmp_path / "b.ran").exists()

@@ -1,16 +1,16 @@
 """layz: layout tools for SiLab's FR4 PCBs, RDL chips and flex PCBs.
 
-    layz --design DESIGN [--from STEP] [--to STEP]   run a design's flow, from its first step (a new
-                                                     run) or from STEP (the last run resumed there),
-                                                     to its last step or to STEP
-    layz --design DESIGN --view STEP                 a step's output in its tool (KLayout, KiCad,
-                                                     ParaView), once the tool and a display are found
-    layz --design DESIGN --report                    the last run's report, written again
-    layz --doctor                                    which external tools this machine has, then the tests
+    layz --design FLOW [--from STEP] [--to STEP]   run a design's flow, from its first step (a new
+                                                   run) or from STEP (the last run resumed there),
+                                                   to its last step or to STEP
+    layz --design FLOW --view STEP                 a step's output in its tool (KLayout, KiCad,
+                                                   ParaView), once the tool and a display are found
+    layz --design FLOW --report                    the last run's report, written again
+    layz --doctor                                  which external tools this machine has, then the tests
 
-DESIGN is a design under designs/ by its name (ivtx_rdl), or a flow.py, or the folder with one. A
-flow.py names its layout (GDS or KiCad board), stack, schematic and limits, and runs its steps
-(targets) in order: DRC and LVS, the HyperLynx board, capacitance and fields, DC drop, SI and
+FLOW is the path to a design's flow.py (designs/ivtx_rdl/flow.py). A flow.py's setup names its
+layout (GDS or KiCad board), stack, schematic and where its results go, and its steps run in order
+(targets): DRC and LVS, the HyperLynx board, capacitance and fields, DC drop, SI and
 S-parameters, each through layz's Python API (layz.drc.run, layz.lvs.run, layz.gds2hyp,
 layz.pex.run, layz.field.run, layz.hyperlynx.run; see layz/flow.py). Examples:
 designs/ivtx_rdl/flow.py, designs/ivtx_flex/flow.py.
@@ -41,7 +41,7 @@ def parser():
     import argparse
 
     parser = argparse.ArgumentParser(prog="layz", description=__doc__.split("\n", 1)[0], usage=__doc__.split("\n\n")[1])
-    parser.add_argument("--design", metavar="DESIGN", help="a design under designs/ by name, or a flow.py, or the folder with one")
+    parser.add_argument("--design", metavar="FLOW", help="the path to a design's flow.py")
     parser.add_argument("--from", dest="start", metavar="STEP", help="the first step to run (a later one resumes the last run)")
     parser.add_argument("--to", dest="stop", metavar="STEP", help="the last step to run (default: the flow's last)")
     parser.add_argument("--view", metavar="STEP", help="open a step's output in its tool")
