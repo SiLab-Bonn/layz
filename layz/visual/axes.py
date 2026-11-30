@@ -479,7 +479,9 @@ def traces_scale(traces: Traces) -> Scale:
 
 def maps_scale(heatmaps: Sequence[Heatmap]) -> Scale:
     """The one colour scale of a plot's maps: the first's title and spacing, over every value of
-    all of them."""
+    all of them, or over the first's fixed range (``Heatmap.range``) where it has one."""
+    if heatmaps[0].range is not None:
+        return scale(heatmaps[0].label, heatmaps[0].range, heatmaps[0].log)
     return scale(
         heatmaps[0].label, (value for heatmap in heatmaps for row in heatmap.z for value in row), heatmaps[0].log
     )

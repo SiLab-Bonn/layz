@@ -69,6 +69,9 @@ class Heatmap:
     # M3"): a box to each name, a row of boxes to each group (``Plot.maps``)
     keys: list[str] = field(default_factory=list)
     ramp: Ramp = Ramp.DENSITY
+    # the colour scale fixed to (low, high) in the values' unit, values past it in its end colours
+    # (as HyperLynx's PowerScope sets a map's origin and span); None: the values' own range
+    range: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         columns, rows = len(self.x) - 1, len(self.y) - 1
@@ -249,6 +252,8 @@ class Plot:
         for heatmap in [*([spec["heatmap"]] if spec.get("heatmap") else []), *spec.get("maps", ())]:
             if not heatmap["keys"]:
                 del heatmap["keys"]
+            if heatmap.get("range") is None:
+                heatmap.pop("range", None)
             heatmap["ramp"] = heatmap["ramp"].name
             if heatmap["ramp"] == Ramp.DENSITY.name:
                 del heatmap["ramp"]
@@ -300,7 +305,8 @@ def _heatmap(spec: Mapping[str, Any]) -> Heatmap:
     """A map from its JSON (``Plot.to_json``), its ramp by name."""
     given = dict(spec)
     ramp = Ramp[given.pop("ramp")] if "ramp" in given else Ramp.DENSITY
-    return Heatmap(**given, ramp=ramp)
+    fixed = given.pop("range", None)
+    return Heatmap(**given, ramp=ramp, range=(float(fixed[0]), float(fixed[1])) if fixed else None)
 
 
 @dataclass

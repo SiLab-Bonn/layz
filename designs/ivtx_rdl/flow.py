@@ -178,7 +178,7 @@ def power_integrity():
     # the figures: pin voltages and via currents on the board; per layer the loss, the current
     # density and the voltage drop from the source, their colours over (origin, span) as in
     # HyperLynx's PowerScope
-    plots.plot_dc(supply, out, ret, drop_scale_mV=(-0.0011, 35.0), density_scale_A_mm2=(-0.033, 61.4))
+    plots.plot_dc(supply, out, ret, drop_scale_mV=(0.0, 400.0), density_scale_A_mm2=(0.0, 850.0))  # the RDL's drops reach some 370 mV (Andreas' PCB ladder: 35 mV)
 
 
 @target

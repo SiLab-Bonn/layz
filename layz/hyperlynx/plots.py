@@ -337,7 +337,7 @@ def _net_maps(
                         outline=_rings(metal, tol) if ready is not None else [],
                         keys=[f"net {net}", f"layer {lay}"],
                         ramp=ramp,
-                        **({"range": (scale[0], scale[0] + scale[1])} if scale is not None and "range" in Heatmap.__dataclass_fields__ else {}),
+                        range=(scale[0], scale[0] + scale[1]) if scale is not None else None,
                     )
                 )
         r = 0.012 * (ext[1] - ext[0]) / MM
@@ -659,8 +659,8 @@ def eye_traces(t, v, ui: float, centre: float, *, skip_ui: float, hist: np.ndarr
     """``count`` two-UI windows of a waveform picked at random (``seed``: the same each run), each
     resampled onto one axis of ``points`` from 0 to 2 UI, the eye centred at 1 UI as in eye():
     (x in UI, a row of volts per trace, each trace's weight 0..1: the mean of the eye's histogram
-    ``hist`` along its path, against the commonest, so a common path is drawn red and a rare one
-    blue). None where the waveform holds no two whole UI after ``skip_ui``."""
+    ``hist`` along its path, from the rarest path's 0 to the commonest's 1: a common path red, a
+    rare one blue). None where the waveform holds no two whole UI after ``skip_ui``."""
     start = t[0] + (skip_ui + centre - 1) * ui  # windows begin a UI before a centre
     windows = int((t[-1] - start) / ui) - 2
     if windows < 1:
@@ -673,7 +673,8 @@ def eye_traces(t, v, ui: float, centre: float, *, skip_ui: float, hist: np.ndarr
     ix = np.clip((xs / 2 * nx).astype(int), 0, nx - 1)
     iy = np.clip(((ys + span) / (2 * span) * ny).astype(int), 0, ny - 1)
     along = np.log1p(hist[ix[None, :], iy]).mean(axis=1)
-    weights = along / along.max() if along.max() > 0 else np.zeros(len(picks))
+    spread = along.max() - along.min()
+    weights = (along - along.min()) / spread if spread > 0 else np.ones(len(picks))  # rarest 0, commonest 1
     return xs, ys, weights
 
 
