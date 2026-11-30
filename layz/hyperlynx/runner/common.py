@@ -85,11 +85,14 @@ def vrms(design) -> list[dict]:
     return out
 
 
-def save_waves(result, outdir: str) -> list[str]:
-    """Each waveform of a simulation result as HyperLynx's CSV (full resolution with the
-    EZwave target, 1024 points with the oscilloscope)."""
+def save_waves(result, outdir: str, keep: list[str]) -> list[str]:
+    """The waveforms of a simulation result whose names contain one of ``keep`` (all where it is
+    empty) as HyperLynx's CSV (full resolution with the EZwave target, 1024 points with the
+    oscilloscope)."""
     names = []
     for w in result.Waveforms:
+        if keep and not any(k in w.Name for k in keep):
+            continue
         fn = safe_name(w.Name) + ".csv"
         if w.Save(os.path.join(outdir, fn)):
             names.append({"name": w.Name, "file": fn})

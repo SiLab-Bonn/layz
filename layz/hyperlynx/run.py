@@ -45,11 +45,20 @@ def _run(kind: str, board, out, options: dict, display: bool = False) -> Path:
     install, overlay, env = setup.prepare()
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    # model libraries the job names that aren't beside the board: from HyperLynx's own Libs/
+    # model libraries the job names: a path (e.g. layz's tech/models) is copied beside the board and
+    # named by its file; a name not beside the board comes from HyperLynx's own Libs/
     extra = []
     for g in [g for g in options.get("aggressors", []) + list(options.get("models", {}).values()) if "lib" in g]:
-        if not (Path(board).parent / g["lib"]).exists() and (install / "hyperlynx" / "Libs" / g["lib"]).exists():
+        if Path(g["lib"]).is_absolute():
+            if not Path(g["lib"]).is_file():
+                raise SystemExit(f"model library {g['lib']} not found")
+            extra.append(Path(g["lib"]))
+        elif not (Path(board).parent / g["lib"]).exists() and (install / "hyperlynx" / "Libs" / g["lib"]).exists():
             extra.append(install / "hyperlynx" / "Libs" / g["lib"])
+    options = json.loads(json.dumps(options, default=str))  # the job's copy: libraries by file name
+    for g in options.get("aggressors", []) + list(options.get("models", {}).values()):
+        if "lib" in g:
+            g["lib"] = Path(g["lib"]).name
     copy = copy_board(Path(board), out / "board", extra)
     job = {"kind": kind, "board": str(copy), "out": str(out), "source": str(Path(board).resolve()), **options}
     (out / "job.json").write_text(json.dumps(job, indent=1))
@@ -109,7 +118,7 @@ def dc_return(supply: Path, out) -> Path:
     return _run("dc", Path(job["source"]), out, options)
 
 
-def si(board, out, *, license: str, net: str, operation: str, simulator: str, corner: str, probe: str, stimulus_scope: str, bit_sequence: str, prbs_order: int, repetitions: int, frequency: float, duty_cycle: float, initial_state: str, stop_s, step_s, jitter: dict, lossy: bool, roughness: bool, trapezoid: bool, nonfunctional_pads: bool, crosstalk: bool, trace_coupling: dict, area_fill_coupling: dict, sparameter_coupling: dict, driver_states: dict, aggressors: list[dict], models: dict, component_values: dict) -> Path:
+def si(board, out, *, license: str, net: str, operation: str, simulator: str, corner: str, probe: str, stimulus_scope: str, bit_sequence: str, prbs_order: int, repetitions: int, frequency: float, duty_cycle: float, initial_state: str, stop_s, step_s, jitter: dict, lossy: bool, roughness: bool, trapezoid: bool, nonfunctional_pads: bool, crosstalk: bool, trace_coupling: dict, area_fill_coupling: dict, sparameter_coupling: dict, driver_states: dict, aggressors: list[dict], models: dict, component_values: dict, save: list[str]) -> Path:
     """Signal integrity (BoardSim): waveforms or an eye of a net, at full resolution.
 
     net                  the net to simulate (HyperLynx brings its differential partner along)
@@ -139,7 +148,8 @@ def si(board, out, *, license: str, net: str, operation: str, simulator: str, co
     aggressors           [{"driver": pin, "receivers": [pins], "lib", "device", "model"}]: these
                          pins get that IBIS model and the driver switches (a lib not beside the
                          board comes from HyperLynx's Libs/, e.g. modvsez.ibs, MODvsEZIBIS, "3")
-    models               {pin: {"lib", "device", "model", "io": "output" | "input", "ports": {port:
+    models               {pin: {"lib" (a file beside the board, of HyperLynx's Libs/, or a path, e.g.
+                         layz's tech/models/cmos_3v3.sp), "device", "model", "io": "output" | "input", "ports": {port:
                          what it connects to}}} ("ports" for a SPICE model: a pin, "Stimulus",
                          "Inverted Stimulus", "Gnd" or ""; "model" "" for one), or {pin:
                          {"like": another pin, "io": ...}}: the net's own pins' models where the
@@ -147,6 +157,8 @@ def si(board, out, *, license: str, net: str, operation: str, simulator: str, co
                          model and how its SPICE ports connect (stimulus, the pin, ground)
     component_values     {ref: value}: passives the project has none for (F, ohm, H), e.g. the
                          coupling capacitors a net runs through
+    save                 the waveforms to keep: those whose name contains one of these (e.g.
+                         "VTX2", the receivers'); [] keeps all (a long sequence's are large)
     """
     options = {k: v for k, v in locals().items() if k not in ("board", "out")}
     return _run("si", board, out, options, display=True)

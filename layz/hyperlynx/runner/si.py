@@ -185,6 +185,6 @@ settings = {
 say("settings: " + ", ".join(f"{k}={v}" for k, v in settings.items() if k not in ("aggressors", "trace_coupling", "area_fill_coupling")))
 if not sim.Run():
     raise SystemExit(f"simulation failed: {app.LastError or 'see bsw.log in the run folder'}")
-settings["waves"] = save_waves(sim.Result, out)
+settings["waves"] = save_waves(sim.Result, out, job["save"])
 write_json(os.path.join(out, "si.json"), settings)
 say(f"{len(settings['waves'])} waveforms")

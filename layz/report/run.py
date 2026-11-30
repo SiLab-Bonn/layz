@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 
 from layz import figures
-from layz.report import drawing
+from layz.report import drawing, export
 from layz.visual import layout as corelayout
 from layz.visual import page as corereport
 from layz.visual.page import Drawing, Report, Status, Step, slug
@@ -56,14 +56,18 @@ def anchor(name: str) -> str:
 
 
 def write(folder: Path) -> Path:
-    """Write FOLDER/report.html and FOLDER/report.md (FOLDER: a run's, with its run.json); the
-    page's path."""
+    """Write FOLDER/report.html and FOLDER/report.md (FOLDER: a run's, with its run.json), and for
+    slides and papers every figure as SVG and PDF in FOLDER/report/ and every table as LaTeX in
+    FOLDER/report/tables/ (layz.report.export); the page's path."""
     folder = Path(folder)
     doc = build(folder)
     drawn = folder / "report"  # the Markdown's figures, apart from the steps' own folders
-    for old in drawn.glob("*.svg") if drawn.is_dir() else []:
+    for old in [*drawn.glob("*.svg"), *drawn.glob("*.pdf")] if drawn.is_dir() else []:
         old.unlink()
-    lines = corereport.markdown(doc, drawn).splitlines()
+    drawn.mkdir(parents=True, exist_ok=True)
+    lines = corereport.markdown(doc, drawn, pdf=True).splitlines()  # each plot's PDF beside its SVG
+    export.drawings(drawn)  # and each drawing's (layouts, the schematic): for slides and papers
+    export.tables(doc, drawn / "tables")  # every table as LaTeX
     for i, line in enumerate(lines):  # its images: in report/
         if line.startswith("![") and line.endswith(".svg)"):
             at = line.rindex("](") + 2

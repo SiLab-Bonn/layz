@@ -204,6 +204,7 @@ def signal_integrity():
             aggressors=[],
             models={},
             component_values={},
+            save=["J1"],
         )
 
         # chip 4's data pair quiet (its pins have no model in the project: passive) while CLK (from the
@@ -240,6 +241,7 @@ def signal_integrity():
             aggressors=[*gpio, clk],
             models={},
             component_values={},
+            save=["J1"],
         )
         eyes.append(real)
         xts.append(xt)

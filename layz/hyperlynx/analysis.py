@@ -175,10 +175,10 @@ def dc_config(supply: Path, *, out: Path | None) -> list[dict]:
     (ohm) and L or the load's resistance (ohm) across each pin."""
     rows = []
     for s in json.loads((supply / "sources.json").read_text()):
-        rows.append({"kind": "source", "name": s["name"], "net": s["net"], "pins": " ".join(s["pins"]), "voltage_V": s["voltage"], "current_A": np.nan, "ref_net": s["ref_net"], "ref_pins": " ".join(s["ref_pins"]), "model": s["model"], "R_ohm": s["resistance"], "L_nH": s["inductance"] * 1e9})
+        rows.append({"kind": "source", "name": s["name"], "net": s["net"], "pins": " ".join(s["pins"]), "voltage_V": s["voltage"], "current_A": None, "ref_net": s["ref_net"], "ref_pins": " ".join(s["ref_pins"]), "model": s["model"], "R_ohm": s["resistance"], "L_nH": s["inductance"] * 1e9})
     for ld in json.loads((supply / "loads.json").read_text()):
         amps = sorted(set(ld["currents"].values()))
-        rows.append({"kind": "load", "name": ld["name"], "net": ld["net"], "pins": " ".join(ld["currents"]), "voltage_V": np.nan, "current_A": sum(ld["currents"].values()), "ref_net": ld["ref_net"], "ref_pins": ld["ref_pin"] or "", "model": "DC sink, " + ("/".join(f"{a:.4g}" for a in amps)) + " A per pin", "R_ohm": ld["resistance"], "L_nH": np.nan})
+        rows.append({"kind": "load", "name": ld["name"], "net": ld["net"], "pins": " ".join(ld["currents"]), "voltage_V": None, "current_A": sum(ld["currents"].values()), "ref_net": ld["ref_net"], "ref_pins": ld["ref_pin"] or "", "model": "DC sink, " + ("/".join(f"{a:.4g}" for a in amps)) + " A per pin", "R_ohm": ld["resistance"], "L_nH": None})
     summary = json.loads((supply / "summary.json").read_text())
     c = summary["constraint"]
     return table(f"DC setup ({supply.name}): drop and resistances of {', '.join(summary['nets'])}{' with their returns' if summary['include_ref'] else ''}; limits {c['max_voltage_drop']:g} %, {c['max_current_density'] / 1e6:g} A/mm², {c['max_via_current']:g} A per via", rows, out)

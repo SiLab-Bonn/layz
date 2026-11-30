@@ -43,8 +43,7 @@ def setup():
     board_folder.mkdir(parents=True, exist_ok=True)
     for suffix in (".bud", ".bbd", ".pjh"):
         shutil.copy2(project / f"obelix1_ivtx_ladder_with_nets_v3.1{suffix}", board_folder)
-    shutil.copy2("/users/aulm/iVTX_transmisstion_line/fast_drv.sp", board_folder / "fast_drv.sp")
-    shutil.copy2("/users/aulm/HyperLynx/simulations/Sim_models(drivers)/fast_rcv_50.sp", board_folder / "fast_rcv_50.sp")  # 50 ohm
+    shutil.copy2("/users/aulm/iVTX_transmisstion_line/fast_drv.sp", board_folder / "fast_drv.sp")  # what his project names
     hyperlynx.prepare()
 
     # the RDL's stack, top to bottom (asiclab tech/uni-bonn-rdl, polyimide 6 um): TopPad 8/0 on
@@ -209,12 +208,13 @@ def sparams():
 
 @target
 def signal_integrity():
-    """Each data pair at 160 Mb/s PRBS7: its TDR, eye with loss, crosstalk and jitter, and the
+    """Each data pair at 320 Mb/s 8B/10B (order 15): its TDR, eye with loss, crosstalk and jitter, and the
     crosstalk from the ADC lines and rst onto it held low; CLK's waveforms and CMD's eye at every
     chip."""
     results = Path(__file__).resolve().parent / "results"
     board = results / "board" / "obelix1_ivtx_ladder_with_nets_v3.1.hyp"
     out = results / "signal_integrity"
+    library = Path(__file__).resolve().parents[2] / "tech" / "models"  # layz's drivers and receivers
 
     # TDR of each pair from its S-parameters (the sparams step): a 50 ps step into each port and
     # each end's pair; distance at v = c/sqrt(eps_eff), eps_eff 3.3 (the dielectric's, to agree on)
@@ -230,16 +230,18 @@ def signal_integrity():
     eyes, xts = [], []
     for k in (1, 2, 3, 4):
         pair = f"D{k}"
-        # the models, not the HyperLynx project's: Andreas' SPICE driver at the chip (its input the
-        # stimulus, inverted on N) and his 50 ohm receiver at the connector (fast_rcv_50.sp)
+        # the models, not the HyperLynx project's (layz's tech/models): a 3.3 V CMOS driver at the
+        # chip (50 ohm, 300 ps; its input the stimulus, inverted on N), a 50 ohm termination at the
+        # connector
         models = {
-            f"V{k}.101": {"lib": "fast_drv.sp", "device": "fast_drv", "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"V{k}.101", "Vcc": "", "Gnd": "Gnd"}},
-            f"V{k}.102": {"lib": "fast_drv.sp", "device": "fast_drv", "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"V{k}.102", "Vcc": "", "Gnd": "Gnd"}},
-            f"VTX2.{99 + 2 * k}": {"lib": "fast_rcv_50.sp", "device": "Fast_Rcv", "model": "", "io": "input", "ports": {"Vin": f"VTX2.{99 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
-            f"VTX2.{100 + 2 * k}": {"lib": "fast_rcv_50.sp", "device": "Fast_Rcv", "model": "", "io": "input", "ports": {"Vin": f"VTX2.{100 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
+            f"V{k}.101": {"lib": str(library / "cmos_3v3.sp"), "device": "cmos_3v3", "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"V{k}.101", "Vcc": "", "Gnd": "Gnd"}},
+            f"V{k}.102": {"lib": str(library / "cmos_3v3.sp"), "device": "cmos_3v3", "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"V{k}.102", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{99 + 2 * k}": {"lib": str(library / "term_50.sp"), "device": "term_50", "model": "", "io": "input", "ports": {"Vin": f"VTX2.{99 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{100 + 2 * k}": {"lib": str(library / "term_50.sp"), "device": "term_50", "model": "", "io": "input", "ports": {"Vin": f"VTX2.{100 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
         }
-        # eye with loss, roughness, crosstalk (traces within 0.5 mm, area fills), and jitter:
-        # 100 ps rms random, 300 ps at 5 MHz sine
+        # eye with loss, roughness, crosstalk (traces within 0.5 mm, area fills), Andreas'
+        # stimulus: 8B/10B of order 15 at 320 Mb/s (32770 bits, once: some 15 min), 1 % of a UI
+        # rms random jitter
         real = run.si(
             board,
             out / pair / "eye_real",
@@ -250,15 +252,15 @@ def signal_integrity():
             corner="typical",
             probe="pin",
             stimulus_scope="global",
-            bit_sequence="prbs",
-            prbs_order=7,
-            repetitions=4,
-            frequency=160e6,
+            bit_sequence="8b10b",
+            prbs_order=15,
+            repetitions=1,
+            frequency=320e6,
             duty_cycle=50.0,
             initial_state="low",
-            stop_s=None,
+            stop_s=32770 / 320e6,  # the whole sequence (HyperLynx stops after one 10-bit word otherwise)
             step_s=None,
-            jitter={"Gaussian": 100e-12, "GaussianFreq": 1e6, "Sine": 300e-12, "SineFreq": 5e6, "SineInitPhase": 0.0, "Uniform": 0.0, "UniformMean": 0.0, "Distortion": 0.0},
+            jitter={"Gaussian": 31.25e-12, "GaussianFreq": 3.2e6, "Sine": 0.0, "SineFreq": 3.2e6, "SineInitPhase": 0.0, "Uniform": 0.0, "UniformMean": 0.0, "Distortion": 0.0},
             lossy=True,
             roughness=True,
             trapezoid=True,
@@ -271,6 +273,7 @@ def signal_integrity():
             aggressors=[],
             models=models,
             component_values={},
+            save=[f"VTX2-{99 + 2 * k},VTX2-{100 + 2 * k}"],  # the receiver's differential wave alone (some 250 MB)
         )
 
         # the pair's drivers held low while every ADC line and rst switch as an 80 MHz clock
@@ -307,6 +310,7 @@ def signal_integrity():
             aggressors=[*adc, rst],
             models=models,
             component_values={},
+            save=["VTX2"],
         )
         eyes.append(real)
         xts.append(xt)
@@ -314,17 +318,17 @@ def signal_integrity():
 
     # CLK and CMD: from the connector (VTX2.123/124, .121/122) past the four chips' coupling
     # capacitors (C3/C4, C103/C104, C203/C204, C303/C304 on CLK; C1/C2, C101/C102, ... on CMD) to
-    # their pins k.123/124, k.121/122: Andreas' SPICE driver at the connector and his 50 ohm
-    # receiver at each chip; the HyperLynx project has no values for the capacitors (an open): 0.2 nF each, the schematic's
+    # their pins k.123/124, k.121/122: a 3.3 V CMOS driver at the connector and a 50 ohm
+    # termination at each chip (tech/models); the HyperLynx project has no values for the capacitors (an open): 0.2 nF each, the schematic's
     coupling_f = 0.2e-9  # F
     chips = ["V1-", "V2-", "V3-", "V4-"]  # the chips' waveforms (HyperLynx names them V(V1-123,V1-124))
     bus_eyes = []
     for name, pin in (("CLK", 123), ("CMD", 121)):
         driver = {
-            f"VTX2.{pin}": {"lib": "fast_drv.sp", "device": "fast_drv", "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"VTX2.{pin}", "Vcc": "", "Gnd": "Gnd"}},
-            f"VTX2.{pin + 1}": {"lib": "fast_drv.sp", "device": "fast_drv", "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"VTX2.{pin + 1}", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{pin}": {"lib": str(library / "cmos_3v3.sp"), "device": "cmos_3v3", "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"VTX2.{pin}", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{pin + 1}": {"lib": str(library / "cmos_3v3.sp"), "device": "cmos_3v3", "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"VTX2.{pin + 1}", "Vcc": "", "Gnd": "Gnd"}},
         }
-        receivers = {f"V{k}.{pin + j}": {"lib": "fast_rcv_50.sp", "device": "Fast_Rcv", "model": "", "io": "input", "ports": {"Vin": f"V{k}.{pin + j}", "Vcc": "", "Gnd": "Gnd"}} for k in (1, 2, 3, 4) for j in (0, 1)}
+        receivers = {f"V{k}.{pin + j}": {"lib": str(library / "term_50.sp"), "device": "term_50", "model": "", "io": "input", "ports": {"Vin": f"V{k}.{pin + j}", "Vcc": "", "Gnd": "Gnd"}} for k in (1, 2, 3, 4) for j in (0, 1)}
         coupling = {f"C{base + i}": coupling_f for base in (0, 100, 200, 300) for i in (1, 2, 3, 4)}
         # with loss, roughness, crosstalk (traces within 0.5 mm, area fills), and jitter: 100 ps
         # rms random, 300 ps at 5 MHz sine; CLK an 80 MHz clock (160 Mb/s DDR, to agree on) as
@@ -360,6 +364,7 @@ def signal_integrity():
             aggressors=[],
             models={**driver, **receivers},
             component_values=coupling,
+            save=chips,
         )
         # each chip's differential wave at its pins (HyperLynx pairs these pins wrongly): the pin's
         # probe, else its receiver model's input node
