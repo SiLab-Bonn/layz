@@ -342,7 +342,7 @@ def _plot_drop(runs: list[tuple[str, Path]], out: Path) -> list[Path]:
         c = m["check"]
         if c["pins"]:
             errs = np.array([abs(me - hl) for hl, me, _ in m["pins"]]) * 1e3
-            log.info("layz", f"voltage-drop map ({side.lower()}): {c['pins']} sink pins, against HyperLynx's: median {np.median(errs):.1f} mV off, at most {errs.max():.0f} mV, of up to {c['max_drop_mV']:.0f} mV")
+            log.info("layz", f"voltage-drop map ({side.lower()}): {c['pins']} sinks, against HyperLynx's: median {np.median(errs):.1f} mV off, at most {errs.max():.0f} mV, of up to {c['max_drop_mV']:.0f} mV")
         grids = {lay: g["drop"] for lay, g in m["layers"].items() if np.isfinite(g["drop"]).any()}
         if grids:
             sides.append((f"{side}: {', '.join(m['nets'])}", r, set(m["nets"]), grids, m["extent"], {}))

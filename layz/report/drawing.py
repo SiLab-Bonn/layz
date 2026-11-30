@@ -22,7 +22,7 @@ from layz.visual import layout
 from layz.visual.layout import Finding, Geometry, Label, Mark
 
 MOST_MARKS = 200  # findings drawn on a layout
-MOST_LABELS = 24  # a layout's labels drawn (more would cover it)
+MOST_LABELS = 400  # a layout's labels drawn (beyond 24 hidden at first: the drawing's pin-labels box shows them)
 
 
 @dataclass

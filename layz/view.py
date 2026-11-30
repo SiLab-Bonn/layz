@@ -1,4 +1,4 @@
-"""`layz --design DESIGN --view STEP`: a step's output opened in the tool that shows it.
+"""`layz --design FLOW.py --view STEP`: a step's output opened in the tool that shows it.
 
 What a step made is found by its files (in RESULTS/<step>/, and the run's inputs for setup):
 
@@ -107,7 +107,7 @@ def view(flow: Path, step: str) -> int:
     results = results_of(found, flow)
     record = results / "run.json"
     if not record.exists():
-        log.error("view", f"{flow.resolve().parent.name} has no run yet in {results}: layz --design {flow.resolve().parent.name}")
+        log.error("view", f"{flow} has no run yet in {results}: layz --design {flow}")
         return 1
     run = json.loads(record.read_text())
     done = {t["name"]: t for t in run.get("targets", []) if t}
@@ -115,8 +115,10 @@ def view(flow: Path, step: str) -> int:
         log.warn("view", f"{step} has not run yet: its folder holds what an earlier run left, if anything")
     chosen = plan(step, results / step, run.get("inputs", {}))
     if chosen is None:
+        from layz.report.run import anchor
+
         page = results / "report.html"
-        log.info("view", f"{step} made nothing a layout or field tool shows: its figures and tables are in {page}#{step}")
+        log.info("view", f"{step} made nothing a layout or field tool shows: its figures and tables are in {page}#{anchor(step)}")
         return 0
     key, arguments = chosen
     find, name, how = TOOLS[key]

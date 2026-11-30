@@ -16,18 +16,65 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 from pathlib import Path
 
 from layz import figures
 from layz.report import drawing
 from layz.visual import layout as corelayout
 from layz.visual import page as corereport
-from layz.visual.page import Drawing, Report, Status, Step
+from layz.visual.page import Drawing, Report, Status, Step, slug
 from layz.visual.table import Table
 
+# the kinds of a step's results (its figures' names before "__"), each a section of the step where
+# it has several: these first, in this order, under these headings; any other kind after them as
+# the step made it, its name its heading
+KINDS = {
+    "dc_voltage_drop": "Voltage drop",
+    "dc_current_density": "Current density",
+    "dc_via_current": "Via current",
+    "dc_loss_map": "Loss",
+    "dc_pin_voltage": "Pin voltages",
+    "tdr": "TDR",
+    "eye": "Eye",
+    "waveforms": "Waveforms",
+    "crosstalk": "Crosstalk",
+    "sparams": "S-parameters",
+}
+# the kind each of a step's tables (its CSV's name) goes with; a table of none stays in the step's
+# own row (power integrity's per-net review)
+TABLE_KIND = {
+    "dc_drop": "dc_voltage_drop",
+    "resistance": "dc_voltage_drop",
+    "current_density": "dc_current_density",
+    "dc_loss": "dc_loss_map",
+    "pins": "dc_pin_voltage",
+    "tdr": "tdr",
+    "eyes": "eye",
+    "eyes_clk_cmd": "eye",
+    "crosstalk": "crosstalk",
+    "sparams": "sparams",
+}
+LEFT_OUT = {"dc_pin_voltage"}  # figures a report leaves out (the pins' table holds their values)
+TABLES_LEFT_OUT = {"resistance"}  # tables a report leaves to their files (the per-net table has each net's R min and max)
+ACRONYMS = {"drc": "DRC", "lvs": "LVS", "pex": "PEX", "dc": "DC", "si": "SI", "pi": "PI", "tdr": "TDR", "hyp": "HyperLynx"}
+
 STATUS = {"ok": Status.OK, "warnings": Status.WARNINGS, "errors": Status.ERRORS, "failed": Status.FAILED, "skipped": Status.SKIPPED, "pending": Status.NOT_RUN}
-MOST_ROWS = 60  # a longer table: a check's cut to this many rows, a listing (no pass, no finding) left to its file
-WIDEST = 680  # px a table may take: the page's left column at its full width (43rem; on a printed sheet 44rem)
+MOST_ROWS = 60  # a longer table cut to this many rows, its last saying how many more its file holds
+
+
+def title(name: str) -> str:
+    """A step's name as its heading: words, its acronyms in capitals (power_integrity: Power
+    integrity; drc: DRC; sparams: S-parameters)."""
+    if name == "sparams":
+        return "S-parameters"
+    words = " ".join(ACRONYMS.get(word, word) for word in name.split("_"))
+    return words[:1].upper() + words[1:]
+
+
+def anchor(name: str) -> str:
+    """A step's place on its report page (report.html#<anchor>)."""
+    return slug(title(name))
 
 
 def write(folder: Path) -> Path:
@@ -66,7 +113,7 @@ def build(folder: Path) -> Report:
         shown: list = []
         wide: list = []  # under both columns, across the page: a schematic's sheets
         if index == 0:  # setup: the inputs it named
-            tables.append(_inputs(run, folder))
+            tables.append(_inputs(run, folder, source))
             if source:
                 tables.append(_stack(source))
                 shown.append(_views("layout", "layout, from above", source, keys))
@@ -74,18 +121,43 @@ def build(folder: Path) -> Report:
                 shown += _kicad(Path(inputs["layout"]), folder, "board")
             wide += _schematic(run, folder, tables)
         if t["name"] == board_step:  # the board HyperLynx simulates; its stack where no layout showed it
-            tables += [_facts(on_board, run)] + ([] if source else [_stack(on_board)]) + _counts(on_board)
+            tables += [_facts(on_board, run)] + ([] if source else [_stack(on_board)])
             shown.append(_views("board", "board, from above", on_board, keys))
-        own = _tables(out)  # the step's own tables, whole: what its result counts
-        tables += [part for table in own for part in _fitted(table)]
+        named = _tables(out)  # the step's own tables, whole: what its result counts
+        own = [table for _, table in named]
+        across = any(table.columns[:2] == ["rule", "violations"] for table in own)  # DRC: every rule across the page
+        made = _figures(out)
+        kinds = _kinds(made, named)
+        sections = []
+        if len(kinds) > 1:  # several kinds of results: a section each, its tables beside its figures
+            for kind in kinds:
+                mine = [table for stem, table in named if TABLE_KIND.get(stem) == kind]
+                figs = [spec for spec in made if spec.name.split("__")[0] == kind]
+                sections.append(Step(KINDS.get(kind, kind.replace("_", " ")), tables=mine, shown=list(figs), tabs=_nets(kind, figs)))
+            named = [(stem, table) for stem, table in named if TABLE_KIND.get(stem) not in kinds]
+            made = []
+        tables += [table for _, table in named]  # in the tables' column, at its width (DRC's across the page)
         if t.get("error") and len(t["error"]) > 90:  # longer than the summary holds: whole, here
             tables.append(Table(["error"], [{"error": t["error"]}]))
-        marked = _marked(out, t["name"], source, on_board, keys, tables)
+        marked = _marked(out, t["name"], source, on_board, keys, tables + [w for w in wide if isinstance(w, Table)])
         shown += [marked] if marked else []
-        shown += _figures(out)
-        steps.append(Step(t["name"], STATUS.get(t["status"]), _result(t, own, folder), t.get("seconds"), tables, shown, wide))
+        shown += made
+        tabs = _nets(kinds[0], made) if len(kinds) == 1 else {}
+        steps.append(Step(title(t["name"]), STATUS.get(t["status"]), _result(t, own, folder), t.get("seconds"), tables, shown, wide, across=across, tabs=tabs, sections=sections))
     flow = _short(run.get("flow", ""), folder)
     return Report(title=folder.name, line=" · ".join(x for x in (flow, run.get("started", "")) if x), steps=steps, layers=tuple(keys))
+
+
+def _kinds(made: list, named: list[tuple[str, Table]]) -> list[str]:
+    """The kinds of a step's results: its figures' (their names before "__") and those its tables
+    go with (TABLE_KIND), KINDS' first in its order, then the others as the step made them."""
+    found = list(dict.fromkeys([spec.name.split("__")[0] for spec in made] + [TABLE_KIND[stem] for stem, _ in named if stem in TABLE_KIND]))
+    return sorted(found, key=lambda kind: list(KINDS).index(kind) if kind in KINDS else len(KINDS) + found.index(kind))
+
+
+def _nets(kind: str, figs: list) -> dict[str, str]:
+    """A kind's figures behind a selector of their nets (``<kind>__<net>``), where it has several."""
+    return {kind: KINDS.get(kind, kind)} if len(figs) > 1 and any("__" in spec.name for spec in figs) else {}
 
 
 # ------------------------------------------------------------------------------------- layouts
@@ -169,13 +241,6 @@ def _facts(b: dict, run: dict) -> Table:
     return Table(["fact", "value"], [{"fact": k, "value": v} for k, v in facts.board(b, process, Path(inputs["layout"]) if inputs.get("layout") else None)])
 
 
-def _counts(b: dict) -> list[Table]:
-    """The board's trace widths, via sizes and via spans, each with how many it has."""
-    s = b["stats"]
-    found = [("trace_width_mm", "tracks", s["trace_widths"]), ("via_pad_drill_mm", "vias", s["via_profiles"]), ("via_span", "vias", s["via_spans"])]
-    return [Table([what, count], [{what: k, count: n} for k, n in rows[:MOST_ROWS]]) for what, count, rows in found if rows]
-
-
 # ------------------------------------------------------------------------------------- inputs
 
 
@@ -190,11 +255,15 @@ def _short(path: str, folder: Path) -> str:
     return path
 
 
-def _inputs(run: dict, folder: Path) -> Table:
-    """What the flow's setup named: the flow, its layout, stack and schematic, the board it makes."""
+def _inputs(run: dict, folder: Path, source: dict | None = None) -> Table:
+    """What the flow's setup named: the flow, its layout, stack and schematic, the board it makes;
+    and the layout's pins (its labels: each names the net of the pad it stands on)."""
     rows = [{"input": "flow", "file": _short(run.get("flow", ""), folder)}]
     rows += [{"input": k, "file": _short(str(v), folder)} for k, v in run.get("inputs", {}).items()]
     rows += [{"input": "board", "file": _short(run["board"], folder)}] if run.get("board") and "board" not in run.get("inputs", {}) else []
+    if source is not None:
+        labels = [label["text"] for label in source.get("labels", [])]
+        rows.append({"input": "pins", "file": f"{len(labels)} in the layout, on {len(set(labels))} nets"})
     return Table(["input", "file"], rows)
 
 
@@ -255,52 +324,11 @@ def _cell(text: str):
     return text or None
 
 
-def _fitted(table: Table) -> list[Table]:
-    """A table as the page's left column holds it: itself, or where it is wider than WIDEST (a
-    number stays on one line, so its column is as wide as its name), several tables one under
-    another, as few as hold it and about as wide as each other, each with the columns that name
-    a row (the first, and the second where no numbers stand before it). The page would scroll a
-    wider table inside its column, and on paper let it run under the figures. The ``pass`` column
-    (not shown: a row that failed is coloured) goes with every part."""
-    from layz.visual.table import shown
-
-    def width(column: str) -> float:
-        cells = [shown(row.get(column)) for row in table.rows]
-        longest = max((len(cell) for cell in cells), default=0) if table.numeric(column) else max((len(word) for cell in cells for word in cell.split()), default=0)
-        return 8.0 * max(len(column), longest) + 17
-
-    seen = [c for c in table.columns if c != "pass"]
-    verdict = [c for c in table.columns if c == "pass"]
-    keys = seen[: 1 if table.numeric(seen[0]) or len(seen) < 2 or table.numeric(seen[1]) else 2]
-    rest = seen[len(keys) :]
-    room = WIDEST - sum(width(c) for c in keys)
-    if sum(width(c) for c in seen) <= WIDEST or len(rest) < 2:
-        return [table]
-
-    def packed(most: float) -> list[list[str]]:
-        """The columns in order, a new part where the next would pass ``most`` px."""
-        parts: list[list[str]] = [[]]
-        for column in rest:
-            if parts[-1] and sum(width(c) for c in parts[-1]) + width(column) > most:
-                parts.append([])
-            parts[-1].append(column)
-        return parts
-
-    parts = packed(room)
-    for share in range(10, 21):  # as even as it gets without one part more
-        even = packed(min(room, sum(width(c) for c in rest) / len(parts) * share / 10))
-        if len(even) == len(parts):
-            parts = even
-            break
-    return [Table(keys + part + verdict, [{c: row.get(c) for c in keys + part + verdict} for row in table.rows]) for part in parts]
-
-
-def _tables(out: Path) -> list[Table]:
+def _tables(out: Path) -> list[tuple[str, Table]]:
     """A step's tables: the CSVs in its own folder (a run's raw files below are none), in the
     order it wrote them, lists of findings last; without one another holds with more columns
-    (DRC's rules.csv beside violations.csv). A table longer than MOST_ROWS: a check's or a
-    list of findings is cut there, its last row saying how many more its file holds; a plain
-    listing (every pin, every resistance) is left to its file."""
+    (DRC's rules.csv beside violations.csv). A table longer than MOST_ROWS is cut there, its last
+    row saying how many more its file holds."""
     if not out.is_dir():
         return []
     read = []
@@ -314,13 +342,12 @@ def _tables(out: Path) -> list[Table]:
     kept.sort(key=lambda t: "what" in t[1])
     tables = []
     for f, head, rows in kept:
-        checked = "pass" in head or "what" in head
-        if len(rows) > MOST_ROWS and not checked:
+        if f.stem in TABLES_LEFT_OUT:
             continue
         body = [dict(zip(head, (_cell(c) for c in row))) for row in rows[:MOST_ROWS]]
         if len(rows) > MOST_ROWS:
             body.append({head[0]: f"… {len(rows) - MOST_ROWS} more in {f.name}"})
-        tables.append(Table(head, body))
+        tables.append((f.stem, Table(head, body)))
     return tables
 
 
@@ -330,7 +357,10 @@ def _figures(out: Path) -> list:
     specs = [f for f in _files(out, ".json") if (f.parent / (f.name[:-5] + ".svg")).is_file() and figures.is_spec(f)] if out.is_dir() else []
     kinds = list(dict.fromkeys(f.name[:-5].split("__")[0] for f in specs))
     found, names = [], set()
-    for f in (f for kind in kinds for f in specs if f.name[:-5].split("__")[0] == kind):
+    natural = lambda f: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", f.name[:-5].partition("__")[2])]
+    for f in (f for kind in kinds for f in sorted((f for f in specs if f.name[:-5].split("__")[0] == kind), key=natural)):
+        if f.name[:-5].split("__")[0] in LEFT_OUT:
+            continue
         spec = figures.read(f)
         if spec.name in names:  # one name in two of the step's folders: told apart by its folder
             spec.name = f"{f.parent.name}-{spec.name}"

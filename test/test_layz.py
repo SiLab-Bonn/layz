@@ -526,7 +526,7 @@ def test_flow_targets(tmp_path, capsys, monkeypatch):
     run = json.loads((tmp_path / "results" / tmp_path.name / "run.json").read_text())
     assert [t["status"] for t in run["targets"]] == ["ok", "ok", "failed", "pending"] and run["targets"][2]["error"] == "broken"
     page = (tmp_path / "results" / tmp_path.name / "report.html").read_text()  # the run's report, written at its end
-    assert '<a href="#first">first</a>' in page and all(f"<tr><td>{name}</td>" in page for name in ("second", "third", "fourth")) and '<td class="fail">failed</td><td>broken</td>' in page and '<td class="held">not run</td>' in page
+    assert '<a href="#first">First</a>' in page and all(f"<tr><td>{name}</td>" in page for name in ("Second", "Third", "Fourth")) and '<td class="fail">failed</td><td>broken</td>' in page and '<td class="held">not run</td>' in page
     assert re.findall(r'<h2 id="([^"]+)">', page) == ["first"]  # the first step's inputs; a step that wrote no table and no figure has no section
     assert (tmp_path / "results" / tmp_path.name / "report.md").read_text().startswith(f"# {tmp_path.name}\n")
     with pytest.raises(TypeError):
@@ -679,9 +679,9 @@ def _run_folder(tmp_path):
 
 
 def test_report_of_a_run(tmp_path):
-    """A run's report: the summary, every step with its tables and what it made; one page that
-    needs nothing else (no script, no address but the SVG namespace, no font named), and the same
-    as Markdown with its figures beside it."""
+    """A run's report: the summary, every step with its tables and what it made, a step of several
+    kinds of results a section each; one page that needs nothing else (no script, no address but
+    the SVG namespace, no font named), and the same as Markdown with its figures beside it."""
     from layz.report import run as report
 
     folder = _run_folder(tmp_path)
@@ -690,59 +690,58 @@ def test_report_of_a_run(tmp_path):
     assert page_path == folder / "report.html" and "<title>demo</title>" in page and "designs/demo/flow.py · 2026-01-02 03:04:05" in page
     assert "<script" not in page and "font-family" not in page and "@import" not in page and "<link" not in page
     assert set(re.findall(r"https?://[^\s\"'<>)]+", page)) == {"http://www.w3.org/2000/svg"}
-    # the summary: each step's status, result and time; a step that did not run has no section to link
-    for row in ('<a href="#drc">drc</a></td><td class="fail">errors</td><td>3 violations in 2 of 3 rules</td><td class="n">1.5 s</td>', '<a href="#lvs">lvs</a></td><td class="fail">errors</td><td>1 open, 1 short</td>', '<a href="#power">power</a></td><td class="fail">errors</td><td>1 of 3 checks fail</td><td class="n">123 s</td>', '<a href="#si">si</a></td><td class="fail">failed</td><td>no waveform to pair:', '<tr><td>later</td><td class="held">not run</td>'):
+    # the summary: each step by its title, its status, result and time; a step that did not run has no section to link
+    for row in ('<a href="#drc">DRC</a></td><td class="fail">errors</td><td>3 violations in 2 of 3 rules</td><td class="n">1.5 s</td>', '<a href="#lvs">LVS</a></td><td class="fail">errors</td><td>1 open, 1 short</td>', '<a href="#power">Power</a></td><td class="fail">errors</td><td>1 of 3 checks fail</td><td class="n">123 s</td>', '<a href="#si">SI</a></td><td class="fail">failed</td><td>no waveform to pair:', '<tr><td>Later</td><td class="held">not run</td>'):
         assert row in page, row
-    assert re.findall(r'<h2 id="([^"]+)">', page) == ["setup", "drc", "lvs", "board", "power", "si"]
+    # power's kinds of results a section each, in KINDS' order (pin voltages, TDR, eye: their own tables beside their own figures)
+    assert re.findall(r'<h([23]) id="([^"]+)">', page) == [("2", "setup"), ("2", "drc"), ("2", "lvs"), ("2", "board"), ("2", "power"), ("3", "power-pin-voltages"), ("3", "power-tdr"), ("3", "power-eye"), ("2", "si")]
     step = {name: page.split(f'<h2 id="{name}">')[1].split("<h2 id=")[0] for name in ("setup", "drc", "lvs", "board", "power", "si")}
     heads = {name: re.findall(r"<thead><tr>(.*?)</tr></thead>", text) for name, text in step.items()}
-    columns = lambda head: re.findall(r"<th[^>]*>([^<]*)</th>", head)
-    # setup: the inputs (the run's own files named from its folder), the stack with the legend's names, the netlist
+    columns = lambda head: [c.replace("<wbr>", "") for c in re.findall(r"<th[^>]*>(.*?)</th>", head)]
+    # setup: the inputs (the run's own files named from its folder) and the layout's pins, the stack with the legend's names, the netlist
     assert [columns(h) for h in heads["setup"]] == [["input", "file"], ["layer", "type", "thickness_um", "er", "material", "drawn"], ["net", "pins"]]
     assert "<td>setup/route.net</td>" in step["setup"] and "<td>board/route.hyp</td>" in step["setup"] and "<td>F.Cu</td><td>copper</td>" in step["setup"] and "<td>Metal 4</td>" in step["setup"] and "<td>U1.1 U2.1</td>" in step["setup"]
-    # the layout: from above and as solids behind a switch, under its layers' legend; its layers' colours in the page
+    assert re.search(r"<td>pins</td><td>\d+ in the layout, on \d+ nets</td>", step["setup"])
+    # the layout: from above and as solids behind a switch, under its layers' legend and its own pin-labels box; its layers' colours in the page
     assert 'class="layers layout"' in step["setup"] and step["setup"].count('type="radio"') == 3 and step["setup"].count('<svg class="layout"') == 3 and 'class="solid ly ly-M4"' in step["setup"]
     assert all(f".ly-{key} " in page and f"--{key}-f:" in page for key in ("M3", "M4", "V3"))
-    # the checks keep their columns, but the verdict: a row that failed is coloured; rules.csv (inside violations.csv) is not shown again
+    # the checks keep their columns but the verdict (a row's colour says it: failed red, kept green); rules.csv (inside violations.csv) is not shown again
     assert [columns(h) for h in heads["drc"]] == [["rule", "violations"]] and [columns(h) for h in heads["lvs"]] == [["check", "count"], ["kind", "what"]]
-    assert '<tr><td>R.area</td><td class="n">0</td></tr>' in step["drc"] and '<tr><td>unknown</td><td class="n">0</td></tr>' in step["lvs"]
-    # DRC: a rule's row picks its marks on the faded layout; the mark at the place of two rules carries both, so each of their rows rings it
+    assert '<tr class="pass"><td>R.area</td><td class="n">0</td></tr>' in step["drc"] and '<tr class="pass"><td>unknown</td><td class="n">0</td></tr>' in step["lvs"]
+    # DRC across the page: every rule full width, the layout under it; a rule's row picks its marks on the faded layout, the mark at the place of two rules carries both
+    assert '<div class="row across">' in step["drc"] and 'class="show-marks" checked> annotations' in step["drc"] and 'class="layers layout"' in step["drc"]
     assert '<tr class="fail pick pick-R-space" tabindex="0"><td>R.space</td><td class="n">2</td></tr>' in step["drc"] and '<tr class="fail pick pick-R-width" tabindex="0"><td>R.width</td><td class="n">1</td></tr>' in step["drc"]
     assert '<svg class="layout faded"' in step["drc"] and re.findall(r'<g class="(mark[^"]*)">', step["drc"]) == ["mark mark-R-space mark-R-width", "mark mark-R-space"] and ">2 rules</text>" in step["drc"] and ">R.space</text>" in step["drc"]
     assert all(f".row:has(.pick-{key}:is(:hover, :focus)) .mark-{key} {{ opacity: 1; }}" in step["drc"] for key in ("R-space", "R-width"))
     # LVS: each finding's row picks its own marks (its text their key), a kind's row all marks of the kind
-    assert '<tr class="pick pick-SIG-is-split-over-2-layout-nets" tabindex="0"><td>open</td><td>SIG is split over 2 layout nets</td></tr>' in step["lvs"] and '<tr class="pick pick-A-and-B-are-one-layout-net" tabindex="0"><td>short</td><td>A and B are one layout net</td></tr>' in step["lvs"]
+    assert '<tr class="pick pick-SIG-is-split-over-2-layout-nets" tabindex="0"><td>open</td><td>SIG is split over 2 layout nets</td></tr>' in step["lvs"]
     assert '<tr class="fail pick pick-open" tabindex="0"><td>open</td><td class="n">1</td></tr>' in step["lvs"] and '<tr class="fail pick pick-short" tabindex="0"><td>short</td><td class="n">1</td></tr>' in step["lvs"]
     assert sorted(re.findall(r'<g class="(mark[^"]*)">', step["lvs"])) == ["mark mark-open mark-SIG-is-split-over-2-layout-nets"] * 2 + ["mark mark-short mark-A-and-B-are-one-layout-net"]
-    # the board: its facts, counts and the step's own table, its drawing
-    assert [columns(h)[0] for h in heads["board"]] == ["fact", "via_pad_drill_mm", "via_span", "net"] and "<td>total thickness</td><td>506.0 µm</td>" in step["board"] and step["board"].count('<svg class="layout"') == 3
-    # a table wider than the column in parts, each with its rows' names, a row that failed coloured in each; a long listing and a run's raw files are no tables
-    parts = [columns(h) for h in heads["power"]]
-    assert len(parts) == 3 and all(part[:2] == ["net", "kind"] for part in parts) and [c for part in parts for c in part[2:]] == [f"quantity_{k}_per_mm2" for k in range(8)]
-    assert step["power"].count('<tr class="fail"><td>/3V_1</td>') == 3 and step["power"].count("<tr><td>/3V_0</td>") == 3 and "current_A" not in step["power"] and "U1.1" not in step["power"]
-    # its figures, those of one kind together, in the order it made them
-    assert re.findall(r'aria-label="([^"]*) of the demo"', step["power"]) == ["eye__D2", "eye__D1", "tdr__D1"]
+    # the board: its facts alone (no trace widths, via sizes or spans) and the step's own table, its drawing
+    assert [columns(h)[0] for h in heads["board"]] == ["fact", "net"] and "<td>total thickness</td><td>506.0 µm</td>" in step["board"] and step["board"].count('<svg class="layout"') == 3
+    # a table wider than the column stays in it, whole (its headers break at underscores); a long listing cut, its last row naming its file; a run's raw files are no tables
+    assert columns(heads["power"][0]) == ["net", "kind"] + [f"quantity_{k}_per_mm2" for k in range(8)] and "quantity_<wbr>0_<wbr>per_<wbr>mm2" in step["power"]
+    assert step["power"].count('<tr class="fail"><td>/3V_1</td>') == 1 and "pins.csv" in step["power"] and "<td>U1.60</td>" in step["power"] and "<td>U1.61</td>" not in step["power"]
+    # its figures a section per kind, in KINDS' order: TDR, then the eyes behind a selector of their nets in their natural order
+    tdr, eye = (page.split(f'<h3 id="power-{kind}">')[1].split("<h3")[0] for kind in ("tdr", "eye"))
+    assert re.findall(r'aria-label="([^"]*) of the demo"', tdr) == ["tdr__D1"] and re.findall(r'aria-label="([^"]*) of the demo"', eye) == ["eye__D1", "eye__D2"]
+    assert 'class="pv-0" checked> D1' in eye and 'class="pv-1"> D2' in eye and 'class="kinds"' not in eye
     # a failed step: its whole error
     assert [columns(h) for h in heads["si"]] == [["error"]] and "V(U39-1)" in step["si"]
-    # the same as Markdown, its images in report/
+    # the same as Markdown, its images in report/, a section a subsection
     text = (folder / "report.md").read_text()
-    assert text.startswith("# demo\n") and "| [drc](#drc) | errors | 3 violations in 2 of 3 rules | 1.5 s |" in text and "| later | not run |" in text and "| rule | violations |\n" in text and "| R.space | 2 |\n" in text and "## later" not in text
+    assert text.startswith("# demo\n") and "| [DRC](#drc) | errors | 3 violations in 2 of 3 rules | 1.5 s |" in text and "| Later | not run |" in text and "| rule | violations |\n" in text and "| R.space | 2 |\n" in text and "## Later" not in text
+    assert "## Power\n" in text and "### Eye\n" in text
     images = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
-    assert images == ["report/layout.svg", "report/drc-findings.svg", "report/lvs-findings.svg", "report/board.svg", "report/power-eye__D2.svg", "report/power-eye__D1.svg", "report/power-tdr__D1.svg"] and all((folder / image).read_text().startswith("<svg") for image in images)
+    assert images == ["report/layout.svg", "report/drc-findings.svg", "report/lvs-findings.svg", "report/board.svg", "report/power-tdr-tdr__D1.svg", "report/power-eye-eye__D1.svg", "report/power-eye-eye__D2.svg"] and all((folder / image).read_text().startswith("<svg") for image in images)
 
 
-def test_report_table_parts():
-    """A table wider than the page's left column: in parts as wide as each other, each with the
-    column that names its rows and the verdict that colours them; a narrow one as it is."""
+def test_report_titles_its_steps():
+    """A step's heading: its name in words, its acronyms in capitals; its place on the page from it."""
     from layz.report import run as report
-    from layz.visual.table import Table
 
-    narrow = Table(["rule", "violations", "pass"], [{"rule": "RDL.M1.width", "violations": 0, "pass": True}])
-    assert report._fitted(narrow) == [narrow]
-    wide = Table(["pair"] + [f"measure_{k}_mV" for k in range(9)] + ["pass"], [{"pair": "D1", **{f"measure_{k}_mV": 100.0 + k for k in range(9)}, "pass": False}])
-    parts = report._fitted(wide)
-    assert [part.columns for part in parts] == [["pair", *(f"measure_{k}_mV" for k in range(5)), "pass"], ["pair", *(f"measure_{k}_mV" for k in range(5, 9)), "pass"]]
-    assert all(part.rows[0]["pair"] == "D1" and part.rows[0]["pass"] is False for part in parts) and parts[1].rows[0]["measure_8_mV"] == 108.0
+    assert [report.title(n) for n in ("power_integrity", "signal_integrity", "drc", "lvs", "sparams", "setup")] == ["Power integrity", "Signal integrity", "DRC", "LVS", "S-parameters", "Setup"]
+    assert report.anchor("power_integrity") == "power-integrity"
 
 
 def test_marks_carry_the_keys_their_rows_pick_them_by():
