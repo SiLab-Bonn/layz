@@ -240,7 +240,7 @@ def signal_integrity():
             f"VTX2.{100 + 2 * k}": {"lib": str(library / "term_50.sp"), "device": "term_50", "model": "", "io": "input", "ports": {"Vin": f"VTX2.{100 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
         }
         # eye with loss, roughness, crosstalk (traces within 0.5 mm, area fills), Andreas'
-        # stimulus: 8B/10B of order 15 at 320 Mb/s (32770 bits, once: some 15 min), 1 % of a UI
+        # stimulus: 8B/10B of order 15 at 320 Mb/s (32770 bits, once: some 5 min at 25 ps steps), 1 % of a UI
         # rms random jitter
         real = run.si(
             board,
@@ -259,7 +259,7 @@ def signal_integrity():
             duty_cycle=50.0,
             initial_state="low",
             stop_s=32770 / 320e6,  # the whole sequence (HyperLynx stops after one 10-bit word otherwise)
-            step_s=None,
+            step_s=25e-12,  # 125 points a bit (automatic: 10 ps, some 4x slower to hand over)
             jitter={"Gaussian": 31.25e-12, "GaussianFreq": 3.2e6, "Sine": 0.0, "SineFreq": 3.2e6, "SineInitPhase": 0.0, "Uniform": 0.0, "UniformMean": 0.0, "Distortion": 0.0},
             lossy=True,
             roughness=True,
