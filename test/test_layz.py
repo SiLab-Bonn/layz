@@ -371,8 +371,10 @@ def test_hyperlynx_touchstone_and_plots(tmp_path):
     assert spec["dc_loss_map"].maps[0].log and spec["dc_loss_map"].maps[0].ramp is Ramp.DENSITY and not spec["dc_loss_map"].scales
     assert spec["dc_current_density"].maps[0].label == "Current density (A/mm²)" and len(spec["dc_current_density"].shapes) == 1
     assert spec["dc_current_density"].maps[0].z[0] == spec["dc_current_density"].maps[0].z[1]  # the row under the pour's edge without a value: its neighbour's
-    eye = spec["eye__D1"]  # the trace folded into two unit intervals, the opening outlined and measured
-    assert isinstance(eye, Plot) and eye.heatmap.log and eye.heatmap.x[0] == 0 and abs(eye.heatmap.x[-1] - 12.5e-9) < 1e-15 and len(eye.shapes[0].x) == 6 and "mV" in eye.notes[0].text
+    eye = spec["eye__D1"]  # two-UI windows of the wave as clear traces (Plot.traces), each coloured by how common its path is; the opening outlined and measured
+    tr = eye.traces
+    assert isinstance(eye, Plot) and eye.heatmap is None and tr is not None and tr.label == "Path density" and len(tr.y) > 10 and all(len(row) == len(tr.x) for row in tr.y)
+    assert tr.x[0] == 0 and abs(tr.x[-1] - 12.5e-9) < 1e-15 and all(0.0 <= w <= 1.0 for w in tr.weight) and len(eye.shapes[0].x) == 6 and "mV" in eye.notes[0].text
     xt = spec["crosstalk__D1"]  # the aggressor over the victim's noise
     assert [p.y_label for p in xt.panels] == ["Aggressor (V)", "Victim noise (V)"] and list(xt.panels[0].series) == ["aggressor U3.1"] and "20 mV p-p" in xt.panels[1].title
     assert spec["waveforms__D1"].panels[0].x_label == "Time (s)" and spec["sparams__D1"].x_log and next(iter(spec["sparams__D1"].series)).startswith("S11")

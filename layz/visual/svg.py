@@ -20,7 +20,7 @@ import zlib
 from collections.abc import Sequence
 from html import escape
 
-from . import Figure, Heatmap, Plot, Points, axes, palette, pick
+from . import Figure, Heatmap, Plot, Points, Traces, axes, palette, pick
 from .axes import Axis, Corner, Scale
 from .style import page_figure
 
@@ -285,6 +285,26 @@ def _map(heatmap: Heatmap, box: _Box, scale: Scale, name: str) -> str:
     return "".join(out)
 
 
+def _traces(traces: Traces, box: _Box) -> str:
+    """Traces as thin see-through lines inside the frame, each coloured by its weight on the
+    traces' ramp (the ramp's middle where none are given), to a tenth of a pixel."""
+    xs = [box.px(box.x.of(value)) for value in traces.x]
+    lines = []
+    for index, row in enumerate(traces.y):
+        share = traces.weight[index] if traces.weight else 0.5
+        red, green, blue = density_colour(share, traces.ramp)
+        points = " ".join(
+            f"{px:.1f},{box.py(box.y.of(value)):.1f}"
+            for px, value in zip(xs, row, strict=True)
+            if value is not None and math.isfinite(value)
+        )
+        lines.append(f'<polyline stroke="#{red:02x}{green:02x}{blue:02x}" points="{points}"/>')
+    return (
+        f'<g class="traces" fill="none" stroke-width="{traces.width:g}" '
+        f'stroke-opacity="{traces.opacity:g}" stroke-linejoin="round">{"".join(lines)}</g>'
+    )
+
+
 def _tip(x: float, y: float, text: str, box: _Box) -> str:
     """A label box over a point, kept inside the frame's width, hidden until its point is hovered."""
     width, height = len(text) * 7.0 + 12, 20
@@ -374,6 +394,8 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
         out += [
             _map(heatmap, box, one, name if index == 0 else f"{name}-{index}") for index, heatmap in enumerate(maps)
         ]
+    if plot.traces is not None:
+        out.append(_traces(plot.traces, box))
     for band in plot.x_bands:
         low, high = box.px(x.of(band.low)), box.px(x.of(band.high))
         if math.isnan(low) or math.isnan(high):
@@ -493,6 +515,12 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
             out.append(
                 f'<g class="{cls}">{_key(corner, row + (1 if plot.legend_title else 0), label, line=line, marked=True)}</g>'
             )
+    if plot.traces is not None and plot.traces.label and not plot.every_map():
+        out.append(
+            _bar(
+                axes.traces_scale(plot.traces), box.right + 12, box.top, box.bottom, f"{name}-traces", plot.traces.ramp
+            )
+        )
     if plot.every_map():
         out.append(
             _bar(
@@ -552,12 +580,15 @@ def _margins(
     left = (34 + widest * 7.6 + 17 * (len(axes.wrapped(y.label, upright=True)) - 1)) if y_labels else 14
     lines = len(axes.wrapped(plot.title))
     top = 12 + (4 + 18 * lines if lines else 0) + (40 if plot.x2 is not None else 0)
-    barred = bool(plot.every_map()) or any(points.values is not None for points in plot.points)
+    titled = plot.traces is not None and bool(plot.traces.label)
+    barred = bool(plot.every_map()) or titled or any(points.values is not None for points in plot.points)
     right = 16.0
     if barred:
         scale = (
             axes.maps_scale(plot.every_map())
             if plot.every_map()
+            else axes.traces_scale(plot.traces)
+            if titled and plot.traces is not None
             else axes.points_scale(next(points for points in plot.points if points.values is not None))
         )
         right = 12 + 14 + 22 + max((len(label) for label in scale.labels), default=1) * 7.6 + 22

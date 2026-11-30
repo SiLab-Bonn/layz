@@ -80,6 +80,29 @@ class Heatmap:
 
 
 @dataclass(frozen=True)
+class Traces:
+    """Many traces over one x (``Plot.traces``: an eye diagram's sampled windows, two unit
+    intervals each): ``y`` a row of values to each trace on ``x``, drawn as thin lines ``width``
+    px wide and ``opacity`` clear, so that where many run together they build up; each coloured by
+    its ``weight`` (0 to 1: how common its path is) on ``ramp``, all one colour where there are no
+    weights; a colour bar titled ``label`` where it has one."""
+
+    x: list[float]
+    y: list[list[float]]
+    weight: list[float] = field(default_factory=list)
+    ramp: Ramp = Ramp.BLUE_RED
+    width: float = 0.6
+    opacity: float = 0.25
+    label: str = ""
+
+    def __post_init__(self) -> None:
+        if any(len(row) != len(self.x) for row in self.y):
+            raise ValueError(f"traces on {len(self.x)} x hold rows of {sorted({len(row) for row in self.y})} values")
+        if self.weight and len(self.weight) != len(self.y):
+            raise ValueError(f"{len(self.y)} traces carry {len(self.weight)} weights")
+
+
+@dataclass(frozen=True)
 class Points:
     """Points scattered over a plot's axes (``Plot.points``: a board's pins, its vias), in the axes'
     units: all in one colour (the next curve's), or each by its value in the density colours beside
@@ -175,6 +198,8 @@ class Plot:
     maps: list[Heatmap] = field(default_factory=list)
     # a page shows the maps' colours linear and by decade behind a switch
     scales: bool = False
+    # many traces over one x, thin and see-through (``Traces``: an eye diagram's sampled windows)
+    traces: Traces | None = None
     # the series drawn dashed (a reference beside what is measured), by their labels
     dashed: list[str] = field(default_factory=list)
     # points scattered over the axes, outlines and short texts on them
@@ -203,6 +228,7 @@ class Plot:
             "heatmap",
             "maps",
             "scales",
+            "traces",
             "dashed",
             "points",
             "shapes",
@@ -220,6 +246,8 @@ class Plot:
             heatmap["ramp"] = heatmap["ramp"].name
             if heatmap["ramp"] == Ramp.DENSITY.name:
                 del heatmap["ramp"]
+        if spec.get("traces"):
+            spec["traces"]["ramp"] = spec["traces"]["ramp"].name
         return spec
 
     @classmethod
@@ -231,7 +259,7 @@ class Plot:
         heatmap = given.pop("heatmap", None)
         y_range = given.pop("y_range", None)
         x2 = given.pop("x2", None)
-        typed = ("x_markers", "y_markers", "x_bands", "points", "shapes", "notes", "maps")
+        typed = ("x_markers", "y_markers", "x_bands", "points", "shapes", "notes", "maps", "traces")
         return cls(
             **{name: value for name, value in given.items() if name not in typed},
             y_range=(float(y_range[0]), float(y_range[1])) if y_range else None,
@@ -240,11 +268,19 @@ class Plot:
             x_bands=[Band(**band) for band in given.get("x_bands", ())],
             heatmap=_heatmap(heatmap) if heatmap else None,
             maps=[_heatmap(heatmap) for heatmap in given.get("maps", ())],
+            traces=_traces(given["traces"]) if given.get("traces") else None,
             points=[Points(**points) for points in given.get("points", ())],
             shapes=[Shape(**shape) for shape in given.get("shapes", ())],
             notes=[Note(**note) for note in given.get("notes", ())],
             x2=SecondAxis(**x2) if x2 else None,
         )
+
+
+def _traces(spec: Mapping[str, Any]) -> Traces:
+    """Traces from their JSON (``Plot.to_json``), their ramp by name."""
+    given = dict(spec)
+    ramp = Ramp[given.pop("ramp")] if "ramp" in given else Ramp.BLUE_RED
+    return Traces(**given, ramp=ramp)
 
 
 def _heatmap(spec: Mapping[str, Any]) -> Heatmap:

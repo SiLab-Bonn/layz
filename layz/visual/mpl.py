@@ -24,7 +24,7 @@ from matplotlib.figure import Figure as Drawn
 from matplotlib.path import Path as MplPath
 from matplotlib.ticker import FixedFormatter, FixedLocator, NullFormatter
 
-from . import Figure, Heatmap, Plot, axes, palette, style
+from . import Figure, Heatmap, Plot, Traces, axes, palette, style
 from .axes import Axis, Corner, Scale
 from .palette import Scheme
 
@@ -73,6 +73,24 @@ def _wound(rings: Sequence[Sequence[tuple[float, float]]]) -> list[list[tuple[fl
         forward = area(ring) > 0
         out.append(list(ring) if forward != bool(inside % 2) else list(reversed(ring)))
     return out
+
+
+def _traces(fig: Drawn, ax: Axes, traces: Traces, x: Axis, y: Axis, *, bar: bool) -> None:
+    """Traces as one collection of thin see-through lines, each coloured by its weight on the
+    traces' ramp (its middle where none are given); a colour bar where they are titled."""
+    from matplotlib.collections import LineCollection
+
+    xs = np.asarray(traces.x, dtype=np.float64) * x.factor
+    rows = [
+        np.column_stack((xs, np.asarray([math.nan if v is None else v for v in row], dtype=np.float64) * y.factor))
+        for row in traces.y
+    ]
+    colours = density_map(traces.ramp)(np.asarray(traces.weight if traces.weight else [0.5] * len(rows)))
+    lines = LineCollection(rows, colors=colours, linewidths=traces.width, alpha=traces.opacity, zorder=1)
+    ax.add_collection(lines)
+    if bar and traces.label:
+        mapped = mpl.cm.ScalarMappable(norm=Normalize(0.0, 1.0), cmap=density_map(traces.ramp))
+        _bar(fig, ax, mapped, axes.traces_scale(traces))
 
 
 def _heatmap(
@@ -219,6 +237,8 @@ def _panel(
     one = axes.maps_scale(maps) if maps else None
     for index, heatmap in enumerate(maps):  # on the maps' one scale, one colour bar
         _heatmap(fig, ax, heatmap, x, y, scheme, one, bar=index == 0)
+    if plot.traces is not None:
+        _traces(fig, ax, plot.traces, x, y, bar=not maps)
     heaviest = max((path["count"] for path in plot.paths), default=1)
     for path in plot.paths:
         ys = _scaled(path["y"], y.factor)

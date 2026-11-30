@@ -16,7 +16,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 
-from . import Heatmap, Plot, Points, SecondAxis
+from . import Heatmap, Plot, Points, SecondAxis, Traces
 
 
 class Ticks(Enum):
@@ -289,7 +289,12 @@ def shared_x_axis(plots: Sequence[Plot]) -> Axis:
     shown = [
         v
         for plot in plots
-        for v in (*plot.x, *(v for p in plot.points for v in p.x), *(v for s in plot.shapes for v in s.x))
+        for v in (
+            *plot.x,
+            *(v for p in plot.points for v in p.x),
+            *(v for s in plot.shapes for v in s.x),
+            *(plot.traces.x if plot.traces is not None else ()),
+        )
     ]
     more = [
         v
@@ -322,6 +327,7 @@ def shared_y_axis(plots: Sequence[Plot]) -> Axis:
             *(v for path in plot.paths for v in path["y"]),
             *(v for p in plot.points for v in p.y),
             *(v for s in plot.shapes for v in s.y),
+            *(v for row in (plot.traces.y if plot.traces is not None else ()) for v in row),
         )
     ]
     more = [v for plot in plots for v in (*(m.at for m in plot.y_markers), *(plot.y_range or ()))]
@@ -464,6 +470,11 @@ def scale(label: str, values: Iterable[float | None], log: bool) -> Scale:
 
 def heatmap_scale(heatmap: Heatmap) -> Scale:
     return scale(heatmap.label, (value for row in heatmap.z for value in row), heatmap.log)
+
+
+def traces_scale(traces: Traces) -> Scale:
+    """The colour scale of traces' weights: their title over 0 to 1."""
+    return scale(traces.label, (0.0, 1.0), False)
 
 
 def maps_scale(heatmaps: Sequence[Heatmap]) -> Scale:
