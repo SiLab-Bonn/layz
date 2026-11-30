@@ -188,7 +188,11 @@ def page_css() -> str:
     the figures' column's width from one left edge (each drawn in one box, ``style.page_figure``).
     A step's wide part lies under both across the page."""
     return (
-        "body { max-width: 99rem; margin: 0 auto; padding: 0 1rem 2rem; }\n"
+        "body { max-width: 99rem; margin: 0 auto; padding: 0 1rem 2rem; background: Canvas; color: CanvasText; }\n"
+        # a host that sets the theme itself (data-theme on the root: a viewer's light or dark) over
+        # the system's; its background the page's own either way (a page left without one is white)
+        ':root[data-theme="dark"] { color-scheme: dark; } :root[data-theme="light"] { color-scheme: light; }\n'
+        "html { background: Canvas; }\n"
         "img, svg { max-width: 100%; height: auto; }\n"
         # a line under each heading and none over it, as a Markdown viewer draws the report's Markdown
         "h1, h2 { border-bottom: 1px solid var(--guide); padding-bottom: .2em; } h2 { margin-top: 1.6em; }\n"
