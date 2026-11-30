@@ -103,7 +103,6 @@ def build(folder: Path) -> Report:
             shown.append(_views("board", "board, from above", on_board, keys))
         named = _tables(out)  # the step's own tables, whole: what its result counts
         own = [table for _, table in named]
-        across = any(table.columns[:2] == ["rule", "violations"] for table in own)  # DRC: every rule across the page
         made = _figures(out)
         kinds = _kinds(made, named)
         sections = []
@@ -114,14 +113,14 @@ def build(folder: Path) -> Report:
                 sections.append(Step(KINDS.get(kind, kind.replace("_", " ")), tables=mine, shown=list(figs), tabs=_nets(kind, figs)))
             named = [(stem, table) for stem, table in named if TABLE_KIND.get(stem) not in kinds]
             made = []
-        tables += [table for _, table in named]  # in the tables' column, at its width (DRC's across the page)
+        tables += [table for _, table in named]  # in the tables' column, at its width
         if t.get("error") and len(t["error"]) > 90:  # longer than the summary holds: whole, here
             tables.append(Table(["error"], [{"error": t["error"]}]))
         marked = _marked(out, t["name"], source, on_board, keys, tables + [w for w in wide if isinstance(w, Table)])
         shown += [marked] if marked else []
         shown += made
         tabs = _nets(kinds[0], made) if len(kinds) == 1 else {}
-        steps.append(Step(title(t["name"]), STATUS.get(t["status"]), _result(t, own, folder), t.get("seconds"), tables, shown, wide, across=across, tabs=tabs, sections=sections))
+        steps.append(Step(title(t["name"]), STATUS.get(t["status"]), _result(t, own, folder), t.get("seconds"), tables, shown, wide, tabs=tabs, sections=sections))
     flow = _short(run.get("flow", ""), folder)
     return Report(title=folder.name, line=" · ".join(x for x in (flow, run.get("started", "")) if x), steps=steps, layers=tuple(keys))
 

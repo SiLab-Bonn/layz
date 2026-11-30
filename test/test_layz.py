@@ -714,8 +714,8 @@ def test_report_of_a_run(tmp_path):
     # the checks keep their columns but the verdict (a row's colour says it: failed red, kept green); rules.csv (inside violations.csv) is not shown again
     assert [columns(h) for h in heads["drc"]] == [["rule", "violations"]] and [columns(h) for h in heads["lvs"]] == [["check", "count"], ["kind", "what"]]
     assert '<tr class="pass"><td>R.area</td><td class="n">0</td></tr>' in step["drc"] and '<tr class="pass"><td>unknown</td><td class="n">0</td></tr>' in step["lvs"]
-    # DRC across the page: every rule full width, the layout under it; a rule's row picks its marks on the faded layout, the mark at the place of two rules carries both
-    assert '<div class="row across">' in step["drc"] and 'class="show-marks" checked> annotations' in step["drc"] and 'class="layers layout"' in step["drc"]
+    # DRC as every step: its rules in the tables' column at their width, the layout beside them; a rule's row picks its marks on the faded layout, the mark at the place of two rules carries both
+    assert '<div class="row">' in step["drc"] and "across" not in step["drc"] and 'class="show-marks" checked> annotations' in step["drc"] and 'class="layers layout"' in step["drc"]
     assert '<tr class="fail pick pick-R-space" tabindex="0"><td>R.space</td><td class="n">2</td></tr>' in step["drc"] and '<tr class="fail pick pick-R-width" tabindex="0"><td>R.width</td><td class="n">1</td></tr>' in step["drc"]
     assert '<svg class="layout faded"' in step["drc"] and re.findall(r'<g class="(mark[^"]*)">', step["drc"]) == ["mark mark-R-space mark-R-width", "mark mark-R-space"] and ">2 rules</text>" in step["drc"] and ">R.space</text>" in step["drc"]
     assert all(f".row:has(.pick-{key}:is(:hover, :focus)) .mark-{key} {{ opacity: 1; }}" in step["drc"] for key in ("R-space", "R-width"))
