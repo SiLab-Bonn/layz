@@ -907,3 +907,21 @@ def test_report_exports():
     assert "light-dark" not in out and "var(" not in out and 'fill="#111"' in out and "pin" not in out
     tex = export.latex(Table(["net", "drop_mV", "pass"], [{"net": "/3V_1", "drop_mV": 284.0, "pass": True}, {"net": "GND_1 & 2%", "drop_mV": 1.5, "pass": False}], "DC drop"))
     assert tex.startswith("% DC drop\n\\begin{tabular}{lr}") and "/3V\\_1 & 284" in tex and "\\textbf{GND\\_1 \\& 2\\%} & \\textbf{1.5}" in tex and "pass" not in tex
+
+
+def test_eye_traces():
+    """Sampled eye traces: two-UI windows on one axis, centred like eye(), weights in 0..1."""
+    import numpy as np
+
+    from layz.hyperlynx import plots
+
+    ui, n = 1e-9, 400
+    bits = np.random.default_rng(0).integers(0, 2, n) * 2 - 1.0
+    t = np.arange(n * 100) * ui / 100
+    v = np.convolve(np.repeat(bits, 100), np.ones(15) / 15, mode="same")  # edges at whole UI
+    e = plots.eye(t, v, ui, skip_ui=4, centre_window=0.05, edge_levels=(0.2, 0.8))
+    hist = np.histogram2d(((t - t[0]) / ui - e["centre"] + 1) % 2, v, bins=(200, 100), range=((0, 2), (-1.1, 1.1)))[0]
+    xs, ys, w = plots.eye_traces(t, v, ui, e["centre"], skip_ui=4, hist=hist, span=1.1, count=50)
+    assert ys.shape == (50, 250) and xs[0] == 0 and xs[-1] == 2 and 0 <= w.min() and w.max() == 1
+    middle = np.abs(ys[:, np.argmin(abs(xs - 1.0))])
+    assert middle.min() > 0.9  # open at the centre: every trace near +-1

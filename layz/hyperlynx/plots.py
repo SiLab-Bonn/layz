@@ -627,7 +627,35 @@ def _eye_plot(run: Path, w: dict, ui: float, title: str, *, skip_ui: float, cent
         shapes.append(Shape(x=[(1 + p[0]) * ui for p in e["hexagon"]], y=[p[1] for p in e["hexagon"]]))
         # the values inside the opening, from its top's left end at mid height
         notes.append(Note((1 + e["hexagon"][1][0]) * ui, e["hexagon"][0][1], f"{e['height'] * 1e3:.0f} mV, {e['width'] * 1e9:.2f} ns ({e['width'] / ui:.2f} UI)"))
+    traces = eye_traces(t, v, ui, e["centre"], skip_ui=skip_ui, hist=hist, span=span)
+    import layz.visual as visual
+
+    if traces is not None and "traces" in Plot.__dataclass_fields__ and hasattr(visual, "Traces"):  # vector traces, once layz.visual draws them
+        xs, ys, weights = traces
+        return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[], series={}, traces=visual.Traces(x=(xs * ui).tolist(), y=_digits(ys).tolist(), weight=_digits(weights).tolist(), ramp=Ramp.BLUE_RED), y_range=(-span, span), shapes=shapes, notes=notes)
     return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[], series={}, heatmap=Heatmap(x=(xe * ui).tolist(), y=ye.tolist(), z=hist.T.astype(int).tolist(), label="Samples", log=True), shapes=shapes, notes=notes)
+
+
+def eye_traces(t, v, ui: float, centre: float, *, skip_ui: float, hist: np.ndarray, span: float, count: int = 300, points: int = 250, seed: int = 1):
+    """``count`` two-UI windows of a waveform picked at random (``seed``: the same each run), each
+    resampled onto one axis of ``points`` from 0 to 2 UI, the eye centred at 1 UI as in eye():
+    (x in UI, a row of volts per trace, each trace's weight 0..1: the mean of the eye's histogram
+    ``hist`` along its path, against the commonest, so a common path is drawn red and a rare one
+    blue). None where the waveform holds no two whole UI after ``skip_ui``."""
+    start = t[0] + (skip_ui + centre - 1) * ui  # windows begin a UI before a centre
+    windows = int((t[-1] - start) / ui) - 2
+    if windows < 1:
+        return None
+    rng = np.random.default_rng(seed)
+    picks = np.sort(rng.choice(windows, size=min(count, windows), replace=False))
+    xs = np.linspace(0.0, 2.0, points)
+    ys = np.array([np.interp(start + (k + xs) * ui, t, v) for k in picks])
+    nx, ny = hist.shape
+    ix = np.clip((xs / 2 * nx).astype(int), 0, nx - 1)
+    iy = np.clip(((ys + span) / (2 * span) * ny).astype(int), 0, ny - 1)
+    along = np.log1p(hist[ix[None, :], iy]).mean(axis=1)
+    weights = along / along.max() if along.max() > 0 else np.zeros(len(picks))
+    return xs, ys, weights
 
 
 def plot_si(runs: list[Path], out: Path, *, at: str | list[str] | None, skip_ui: float, centre_window: float, edge_levels: tuple[float, float], settle: float, name: str | None = None) -> list[Path]:
