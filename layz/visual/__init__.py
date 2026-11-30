@@ -5,11 +5,11 @@ one style (``flow.visual.style``): ``flow.visual.svg`` for a page (HTML and SVG,
 ``flow.visual.mpl`` for print (PDF). A spec is data alone and reads back from its JSON.
 
 Everything that draws lives in this folder (``flow/visual``): the notation and its two plot
-renderers, report pages and tables, layouts from above and as solids, schematics from netlists, and
-KLayout layer files. Its files import each other and nothing else of the flow or of a kit (a kit's
-devices reach a schematic as ``schematic.Devices``), so another project copies the folder. What a
-plot shows is defined beside its analysis (``flow/analysis``); reports are built from run records in
-``flow/report``.
+renderers, report pages and tables, layouts from above and as solids, a layout's cross-sections as
+3-D scenes rendered by Blender, schematics from netlists, and KLayout layer files. Its files import
+each other and nothing else of the flow or of a kit (a kit's devices reach a schematic as
+``schematic.Devices``), so another project copies the folder. What a plot shows is defined beside
+its analysis (``flow/analysis``); reports are built from run records in ``flow/report``.
 """
 
 from __future__ import annotations
