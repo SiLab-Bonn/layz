@@ -632,7 +632,7 @@ def _eye_plot(run: Path, w: dict, ui: float, title: str, *, skip_ui: float, cent
 
     if traces is not None and "traces" in Plot.__dataclass_fields__ and hasattr(visual, "Traces"):  # vector traces, once layz.visual draws them
         xs, ys, weights = traces
-        return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[], series={}, traces=visual.Traces(x=(xs * ui).tolist(), y=_digits(ys).tolist(), weight=_digits(weights).tolist(), ramp=Ramp.BLUE_RED), y_range=(-span, span), shapes=shapes, notes=notes)
+        return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[], series={}, traces=visual.Traces(x=(xs * ui).tolist(), y=_digits(ys).tolist(), weight=_digits(weights).tolist(), ramp=Ramp.BLUE_RED, label="Path density"), y_range=(-span, span), shapes=shapes, notes=notes)
     return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[], series={}, heatmap=Heatmap(x=(xe * ui).tolist(), y=ye.tolist(), z=hist.T.astype(int).tolist(), label="Samples", log=True), shapes=shapes, notes=notes)
 
 
