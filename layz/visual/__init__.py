@@ -287,11 +287,18 @@ class Plot:
             heatmap=_heatmap(heatmap) if heatmap else None,
             maps=[_heatmap(heatmap) for heatmap in given.get("maps", ())],
             traces=_traces(given["traces"]) if given.get("traces") else None,
-            points=[Points(**{**points, "ramp": Ramp[points.get("ramp", Ramp.DENSITY.name)]}) for points in given.get("points", ())],
+            points=[_points(points) for points in given.get("points", ())],
             shapes=[Shape(**shape) for shape in given.get("shapes", ())],
             notes=[Note(**note) for note in given.get("notes", ())],
             x2=SecondAxis(**x2) if x2 else None,
         )
+
+
+def _points(spec: Mapping[str, Any]) -> Points:
+    """Points from their JSON (``Plot.to_json``), their ramp by name."""
+    given = dict(spec)
+    ramp = Ramp[given.pop("ramp")] if "ramp" in given else Ramp.DENSITY
+    return Points(**given, ramp=ramp)
 
 
 def _traces(spec: Mapping[str, Any]) -> Traces:

@@ -400,7 +400,9 @@ def _row_html(step: Step, place: str) -> str:
         return "".join(made)
 
     right = f"<div>{drawn(step.shown, 0)}</div>" if step.shown or step.wide else ""
-    wide = f'<div class="wide">{drawn(step.wide, len(step.shown))}</div>' if step.wide else ""  # fitted to the page's width
+    wide = (
+        f'<div class="wide">{drawn(step.wide, len(step.shown))}</div>' if step.wide else ""
+    )  # fitted to the page's width
     return f'<div class="row{" across" if step.across else ""}"><div>{tables}</div>{right}{wide}</div>'
 
 

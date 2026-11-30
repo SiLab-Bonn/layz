@@ -266,7 +266,9 @@ def _panel(
         else:
             scale = axes.points_scale(points)
             values = _scaled(points.values, scale.factor)
-            mapped = ax.scatter(px, py, s=5, c=values, cmap=density_map(points.ramp), norm=_norm(scale), linewidths=0, zorder=3)
+            mapped = ax.scatter(
+                px, py, s=5, c=values, cmap=density_map(points.ramp), norm=_norm(scale), linewidths=0, zorder=3
+            )
             _bar(fig, ax, mapped, scale)
     for shape in plot.shapes:
         ax.fill(
@@ -325,7 +327,13 @@ def _panel(
         if length:
             y_bar = y.low - 0.06 * (y.high - y.low)
             ax.plot([x.low, x.low + length], [y_bar, y_bar], color=palette.ink(scheme), linewidth=1.5, clip_on=False)
-            ax.text(x.low + length + 0.01 * span, y_bar, f"{length:g} {axes.unit_of(x.label)[1]}", va="center", clip_on=False)
+            ax.text(
+                x.low + length + 0.01 * span,
+                y_bar,
+                f"{length:g} {axes.unit_of(x.label)[1]}",
+                va="center",
+                clip_on=False,
+            )
         ax.set_title("\n".join(axes.wrapped(plot.title)))
         if axes.legend_entries(plot):
             ax.legend(title=plot.legend_title, loc=_corner(axes.legend_corner(plot, x, y)))

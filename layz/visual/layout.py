@@ -354,7 +354,7 @@ def top(
     return (
         f'<svg class="layout{" faded" if faded else ""}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(height)}" '
         f'role="img" aria-label="layout, top view">{_style(keys, standalone)}{tied}{"".join(groups)}'
-        f'{"".join(found)}{"".join(pins)}{_named(keys, pad, height - 8)}</svg>'
+        f"{''.join(found)}{''.join(pins)}{_named(keys, pad, height - 8)}</svg>"
     )
 
 

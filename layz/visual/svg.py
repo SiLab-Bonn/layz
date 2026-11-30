@@ -537,7 +537,11 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
         )
     for index, points in enumerate(plot.points):
         if points.values is not None:
-            out.append(_bar(axes.points_scale(points), box.right + 12, box.top, box.bottom, f"{name}-points{index}", points.ramp))
+            out.append(
+                _bar(
+                    axes.points_scale(points), box.right + 12, box.top, box.bottom, f"{name}-points{index}", points.ramp
+                )
+            )
             break
     return "".join(out)
 
@@ -607,7 +611,9 @@ def _margins(
     for its title and second axis, right for its colour bar, bottom for the x ticks' labels and
     the x label."""
     widest = max((len(label.replace("^{", "").replace("}", "")) for label in y.labels), default=1)
-    left = (34 + widest * 7.6 + 17 * (len(axes.wrapped(y.label, upright=True)) - 1)) if y_labels and not plot.board else 6
+    left = (
+        (34 + widest * 7.6 + 17 * (len(axes.wrapped(y.label, upright=True)) - 1)) if y_labels and not plot.board else 6
+    )
     lines = len(axes.wrapped(plot.title))
     top = 12 + (4 + 18 * lines if lines else 0) + (40 if plot.x2 is not None else 0)
     titled = plot.traces is not None and bool(plot.traces.label)
