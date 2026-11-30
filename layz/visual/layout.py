@@ -326,8 +326,9 @@ def top(
                 f'<g class="tip"><rect x="{_n(tx)}" y="{_n(py - 36)}" width="{_n(width)}" height="20" rx="3"/>'
                 f'<text x="{_n(tx + width / 2)}" y="{_n(py - 21.5)}" text-anchor="middle" style="font-size:13px">{escape(text)}</text></g>'
             )
+        # its net's name a class too (``net-<name>``): a schematic's net under the pointer lights it
         pins.append(
-            f'<g class="pin"><circle class="hit" cx="{_n(px)}" cy="{_n(py)}" r="12"/>'
+            f'<g class="pin net-{pick.name(label.text)}"><circle class="hit" cx="{_n(px)}" cy="{_n(py)}" r="12"/>'
             f'<circle class="dot" cx="{_n(px)}" cy="{_n(py)}" r="3.5"/>'
             f'<text x="{_n(px + 6)}" y="{_n(py + 5)}">{escape(label.text)}</text>{tip}</g>'
         )
