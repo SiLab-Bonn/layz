@@ -7,6 +7,9 @@ fades or names through CSS (``css``; ``views`` gives a page's switch between the
 A ``Geometry`` holds the shapes by generic layer key (``flow.visual.palette.layer``), read from a GDS
 through a layer map (``read_gds``) or from the JSON a flow exports (``Geometry.from_json``).
 
+A report draws a layout through ``overview`` (its legend over its views) and a check's findings
+through ``finding_marks`` and ``marked``: FRIDA's instance report and layz's run report alike.
+
 Ref: the solids are drawn far to near, each face shaded by its normal under a sun and a fill light
 (the painter's algorithm with flat shading), as FRIDA's WebGL view lit them.
 """
@@ -15,7 +18,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
@@ -473,3 +476,99 @@ def views(name: str, drawings: Sequence[tuple[str, str]]) -> str:
         for index in range(len(drawings))
     )
     return f'<div class="views views-{slug}"><style>{rules}</style><fieldset>{buttons}</fieldset>{shown}</div>'
+
+
+SIDES = (-35, 55, 145, 235)  # the sides a report's solids are seen from
+MOST_CORNERS = 8_000  # a layout's corners up to which a report draws its solids (each side draws every wall)
+MOST_MARKS = 200  # a check's marks drawn on a layout
+
+
+def shown_keys(geometry: Geometry) -> list[str]:
+    """The layout's layers its legend lists: those its palette shows."""
+    return [key for key in geometry.ordered() if palette.layer(key).visible]
+
+
+def overview(
+    name: str,
+    geometry: Geometry,
+    heights: Mapping[str, tuple[float, float]] | None = None,
+    *,
+    stretch: float = 1.0,
+    sides: Sequence[float] = SIDES,
+    most: int | None = MOST_CORNERS,
+) -> tuple[str, str]:
+    """A layout as a report shows it: for a page, its layers' legend over its views behind a switch
+    (``name`` tells it from the page's others): from above, then as solids seen from ``sides``
+    where ``heights`` are given and it has at most ``most`` corners (None: any; ``stretch`` as
+    ``solid`` takes it); for Markdown, the view from above."""
+    drawn = [("top", top(geometry, standalone=False))]
+    if heights and (most is None or geometry.points() <= most):
+        drawn += [
+            (f"{side:g}°", solid(geometry, heights, azimuth=side, stretch=stretch, standalone=False)) for side in sides
+        ]
+    shown = views(name, drawn) if len(drawn) > 1 else drawn[0][1]
+    return legend(shown_keys(geometry)) + shown, top(geometry)
+
+
+@dataclass
+class Finding:
+    """One finding of a check on a layout: its rule, its box (left, bottom, right, top, in the
+    geometry's unit; a point where both corners are one) and, where a table lists the findings one
+    by one, its own text."""
+
+    rule: str
+    box: tuple[float, float, float, float]
+    what: str = ""
+
+
+def finding_marks(
+    found: Iterable[Finding],
+    geometry: Geometry,
+    *,
+    listed: Collection[str] = (),
+    waived: Collection[str] = (),
+    most: int = MOST_MARKS,
+) -> list[Mark]:
+    """A check's findings as marks on a layout: those at one place (within 0.8 % of the layout's
+    width) one mark, at least that wide, named by its rule (of several, their number) and said
+    waived where all its rules are; at most ``most`` marks, and beyond a dozen a name stands at its
+    first mark alone (on every one they would cover each other).
+
+    A mark's keys are what a table's rows pick it by (``pick``): every rule it stands for (a table
+    of rules: each row its rule's marks), and each of its findings' own text where a table lists
+    the findings one by one (``listed``: the texts it lists; each row its own marks)."""
+    least = 0.008 * (geometry.box[2] - geometry.box[0])
+    places: dict[tuple[int, int], dict[str, Any]] = {}
+    for finding in found:
+        left, bottom, right, top_ = finding.box
+        cx, cy = (left + right) / 2, (bottom + top_) / 2
+        place = places.setdefault(
+            (round(cx / least), round(cy / least)), {"rules": [], "whats": [], "box": [cx, cy, cx, cy]}
+        )
+        if finding.rule not in place["rules"]:
+            place["rules"].append(finding.rule)
+        if finding.what in listed and finding.what not in place["whats"]:
+            place["whats"].append(finding.what)
+        box = place["box"]
+        place["box"] = [min(box[0], left), min(box[1], bottom), max(box[2], right), max(box[3], top_)]
+    marks: list[Mark] = []
+    named: set[str] = set()
+    for place in list(places.values())[:most]:
+        left, bottom, right, top_ = place["box"]
+        cx, cy = (left + right) / 2, (bottom + top_) / 2
+        w, h = max(right - left, least), max(top_ - bottom, least)
+        rules = place["rules"]
+        text = rules[0] if len(rules) == 1 else f"{len(rules)} rules"
+        shown = "" if len(places) > 12 and text in named else text
+        ring = [(cx - w / 2, cy - h / 2), (cx - w / 2, cy + h / 2), (cx + w / 2, cy + h / 2), (cx + w / 2, cy - h / 2)]
+        note = "waived" if shown and all(rule in waived for rule in rules) else ""
+        marks.append(Mark(shown, ring, note, (*rules, *place["whats"])))
+        named.add(text)
+    return marks
+
+
+def marked(geometry: Geometry, marks: Sequence[Mark]) -> tuple[str, str, tuple[str, ...]]:
+    """A layout from above, faded, with a check's marks on it: for a page, for Markdown, and the
+    keys the marks carry (what the step's tables' rows can pick)."""
+    keys = tuple(dict.fromkeys(key for mark in marks for key in (mark.keys or (mark.rule,))))
+    return top(geometry, marks=marks, faded=True, standalone=False), top(geometry, marks=marks, faded=True), keys
