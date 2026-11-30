@@ -35,6 +35,7 @@ def css() -> str:
         ".plot text { fill: var(--ink); font-size: 14px; stroke: none; }\n"
         ".plot .small { font-size: 12px; } .plot .title { text-anchor: middle; }\n"
         ".plot .frame, .plot .ticks path { fill: none; stroke: var(--ink); stroke-width: 1; }\n"
+        ".plot .scalebar path { fill: none; stroke: var(--ink); stroke-width: 1.5; }\n"
         ".plot .band { fill: var(--guide); fill-opacity: .15; stroke: none; }\n"
         ".plot .marker { stroke: var(--guide); stroke-width: 1.2; stroke-dasharray: 5 4; fill: none; }\n"
         ".plot .guided { fill: var(--guide); font-size: 12px; }\n"
@@ -51,6 +52,7 @@ def css() -> str:
         "svg.plot:has(.series:hover) .series:not(:hover) { opacity: .2; }\n"
         ".plot .shape { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 5 4; }\n"
         ".plot .shape.filled { fill: Canvas; stroke-dasharray: none; }\n"
+        ".plot .shape.outline { stroke: var(--quiet); stroke-width: .8; stroke-dasharray: none; }\n"
         ".plot .cell { fill: #241F31; font-size: 11px; text-anchor: middle; }\n"
         ".plot .cell.light { fill: #fff; }\n"
     )
@@ -468,7 +470,8 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
     out += points_out
     for shape in plot.shapes:
         corners = [(box.px(x.of(sx)), box.py(y.of(sy))) for sx, sy in zip(shape.x, shape.y, strict=True)]
-        out.append(f'<path class="shape{" filled" if shape.filled else ""}" d="{_curve(corners)}Z"/>')
+        kind = " filled" if shape.filled else " outline" if shape.outline else ""
+        out.append(f'<path class="shape{kind}" d="{_curve(corners)}Z"/>')
         if shape.label:
             px, py = min(corners, key=lambda corner: corner[1])
             out.append(
@@ -499,7 +502,7 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
                 f'<text class="guided" x="{_number(box.right - 5)}" y="{_number(at - 4)}" text-anchor="end">'
                 f"{escape(marker.label)}</text>"
             )
-    out.append(_frame(box, x_labels=x_labels, y_labels=y_labels, top=top))
+    out.append(_scale_bar(box) if plot.board else _frame(box, x_labels=x_labels, y_labels=y_labels, top=top))
     lines = axes.wrapped(plot.title)
     for index, line in enumerate(lines):
         over = box.top - (46 if top is not None else 8) - 18 * (len(lines) - 1 - index)
@@ -534,7 +537,7 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
         )
     for index, points in enumerate(plot.points):
         if points.values is not None:
-            out.append(_bar(axes.points_scale(points), box.right + 12, box.top, box.bottom, f"{name}-points{index}"))
+            out.append(_bar(axes.points_scale(points), box.right + 12, box.top, box.bottom, f"{name}-points{index}", points.ramp))
             break
     return "".join(out)
 
@@ -565,9 +568,36 @@ def _points(points: Points, box: _Box, index: int) -> str:
         share = scale.at(value)
         if math.isnan(px) or math.isnan(py) or math.isnan(share):
             continue
-        red, green, blue = density_colour(share)
+        red, green, blue = density_colour(share, points.ramp)
         dots.append(f'<circle cx="{_number(px)}" cy="{_number(py)}" r="2.5" fill="#{red:02x}{green:02x}{blue:02x}"/>')
     return f"<g>{''.join(dots)}</g>"
+
+
+def scale_length(span: float) -> float:
+    """A scale bar's length for a picture ``span`` wide (in its unit): 1, 2 or 5 times a power of
+    ten, about a fifth of it."""
+    if not span > 0:
+        return 0.0
+    rough = span / 5
+    power = 10 ** math.floor(math.log10(rough))
+    return next(step * power for step in (5, 2, 1) if step * power <= rough)
+
+
+def _scale_bar(box: _Box) -> str:
+    """A scale bar under a board's picture, at its left: a bar of a round length with its ends
+    ticked, its length and unit beside it (the x axis's prefixed unit)."""
+    span = (box.x.high - box.x.low) if not box.x.log else 0.0
+    length = scale_length(span)
+    if not length:
+        return ""
+    width = length / span * (box.right - box.left)
+    x0, y0 = box.left, box.bottom + 16
+    text = f"{_value(length)} {_unit(box.x.label)}".strip()
+    return (
+        f'<g class="scalebar"><path d="M{_number(x0)} {_number(y0 - 4)}v8M{_number(x0)} {_number(y0)}h{_number(width)}'
+        f'M{_number(x0 + width)} {_number(y0 - 4)}v8"/>'
+        f'<text x="{_number(x0 + width + 8)}" y="{_number(y0 + 5)}">{escape(text)}</text></g>'
+    )
 
 
 def _margins(
@@ -577,7 +607,7 @@ def _margins(
     for its title and second axis, right for its colour bar, bottom for the x ticks' labels and
     the x label."""
     widest = max((len(label.replace("^{", "").replace("}", "")) for label in y.labels), default=1)
-    left = (34 + widest * 7.6 + 17 * (len(axes.wrapped(y.label, upright=True)) - 1)) if y_labels else 14
+    left = (34 + widest * 7.6 + 17 * (len(axes.wrapped(y.label, upright=True)) - 1)) if y_labels and not plot.board else 6
     lines = len(axes.wrapped(plot.title))
     top = 12 + (4 + 18 * lines if lines else 0) + (40 if plot.x2 is not None else 0)
     titled = plot.traces is not None and bool(plot.traces.label)
@@ -593,14 +623,16 @@ def _margins(
         )
         right = 12 + 14 + 22 + max((len(label) for label in scale.labels), default=1) * 7.6 + 22
     bottom = 14.0
-    if x_labels:
+    if plot.board:
+        bottom = 34.0  # the scale bar's room
+    elif x_labels:
         bottom = 54 + (max((len(name) for name in x.labels), default=0) * 5.5 if x.angled else 0)
     return left, top, right, bottom
 
 
 def _fitted(box: _Box, plot: Plot) -> _Box:
     """A frame narrowed or lowered about its middle so that x and y share one scale (``Plot.equal``)."""
-    if not plot.equal:
+    if not (plot.equal or plot.board):
         return box
     width, height = box.right - box.left, box.bottom - box.top
     per_x, per_y = width / (box.x.high - box.x.low), height / (box.y.high - box.y.low)

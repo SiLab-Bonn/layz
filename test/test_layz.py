@@ -349,17 +349,19 @@ def test_hyperlynx_touchstone_and_plots(tmp_path):
     assert f.tolist() == [1e6, 1e9] and np.isclose(S[0, 1, 0], 0.9) and np.isclose(S[1, 0, 0], 0.3)
     out = tmp_path / "plots"
     paths = plots.plot_dc(dc, out) + plots.plot_si([si, tmp_path / "crosstalk"], out, at=None, skip_ui=4, centre_window=0.05, edge_levels=(0.2, 0.8), settle=0.1, name="D1") + plots.plot_sparam(sp, out, name="D1") + plots.plot_tdr(sp, out, rise_ps=50.0, er_eff=4.0, name="D1")
-    stems = ["dc_pin_voltage", "dc_via_current", "dc_loss_map", "dc_current_density", "dc_voltage_drop", "eye__D1", "crosstalk__D1", "waveforms__D1", "sparams__D1", "tdr__D1"]
+    stems = ["dc_pin_voltage", "dc_via_current__supply", "dc_via_current__return", "dc_loss_map", "dc_current_density", "dc_voltage_drop", "eye__D1", "crosstalk__D1", "waveforms__D1", "sparams__D1", "tdr__D1"]
     assert [p.name for p in paths] == [f"{stem}{suffix}" for stem in stems for suffix in (".json", ".svg", ".pdf")]
     assert all(p.stat().st_size > 0 for p in paths) and not list(out.glob("*.png")) and not list(out.glob("*.plot.json"))
     spec = {stem: figures.read(out / f"{stem}.json") for stem in stems}
     assert all(s.name == stem for stem, s in spec.items())
     pins = spec["dc_pin_voltage"]  # supply over return: each pin where it is, coloured by its voltage (SI units)
     assert isinstance(pins, Figure) and pins.share_x and [p.points[0].values for p in pins.panels] == [[3.0, 2.9], [0.0, 0.05]] and pins.panels[0].x_label == "x (m)"
-    assert spec["dc_via_current"].panels[0].points[0].log and spec["dc_via_current"].panels[0].points[0].value_label == "Via current (A)"
+    via = spec["dc_via_current__supply"]  # a side to a plot (a page's selector switches them), on the board's copper, blue to red
+    assert isinstance(via, Plot) and via.board and via.points[0].log and via.points[0].value_label == "Via current (A)" and via.points[0].ramp is Ramp.BLUE_RED
+    assert via.shapes and all(shape.outline for shape in via.shapes) and spec["dc_via_current__return"].shapes == via.shapes  # one picture of the board for both
     for stem in ("dc_loss_map", "dc_current_density", "dc_voltage_drop"):  # one side, one net, one layer: a map, the board from above
         m = spec[stem]
-        assert isinstance(m, Plot) and m.equal and (m.x_label, m.y_label) == ("x (m)", "y (m)") and m.title.endswith(", supply") and m.heatmap is None
+        assert isinstance(m, Plot) and m.equal and m.board and (m.x_label, m.y_label) == ("x (m)", "y (m)") and m.title.endswith(", supply") and m.heatmap is None
         (h,) = m.maps
         assert h.keys == ["net /V", "layer F.Cu"] and len(h.z) == 4 and len(h.z[0]) == 10 and h.x[-1] == pytest.approx(0.4 * 25.4e-3) and h.y[-1] == pytest.approx(0.04 * 25.4e-3)
         # the map inside the copper's outline (the pour with a pad at each end: one ring), every cell under or beside it filled
@@ -674,7 +676,7 @@ def _run_folder(tmp_path):
     power.mkdir()
     wide = ["net", "kind"] + [f"quantity_{k}_per_mm2" for k in range(8)] + ["pass"]
     (power / "dc_table.csv").write_text(",".join(wide) + "\n" + "\n".join(",".join([f"/3V_{row}", "supply"] + [f"{row}.{k}5" for k in range(8)] + [str(row != 1)]) for row in range(3)) + "\n")
-    (power / "pins.csv").write_text("pin,current_A\n" + "\n".join(f"U1.{k},0.{k}" for k in range(1, 100)) + "\n")  # a listing: left to its file
+    (power / "pin_voltages.csv").write_text("pin,current_A\n" + "\n".join(f"U1.{k},0.{k}" for k in range(1, 100)) + "\n")  # a listing: left to its file
     (power / "supply").mkdir()
     (power / "supply" / "ports.csv").write_text("pin,net\nU1.1,/V\n")  # a run's raw file: no table
     (power / "summary.json").write_text(json.dumps({"name": "not a figure", "title": 1}))
@@ -705,8 +707,8 @@ def test_report_of_a_run(tmp_path):
     for row in ('<a href="#drc">DRC</a></td><td class="fail">errors</td><td>3 violations in 2 of 3 rules</td><td class="n">1.5 s</td>', '<a href="#lvs">LVS</a></td><td class="fail">errors</td><td>1 open, 1 short</td>', '<a href="#power">Power</a></td><td class="fail">errors</td><td>1 of 3 checks fail</td><td class="n">123 s</td>', '<a href="#si">SI</a></td><td class="fail">failed</td><td>no waveform to pair:', '<tr><td>Later</td><td class="held">not run</td>'):
         assert row in page, row
     # power's kinds of results a section each, in KINDS' order (pin voltages, TDR, eye: their own tables beside their own figures)
-    assert re.findall(r'<h([23]) id="([^"]+)">', page) == [("2", "setup"), ("2", "drc"), ("2", "lvs"), ("2", "board"), ("2", "power"), ("3", "power-pin-voltages"), ("3", "power-tdr"), ("3", "power-eye"), ("2", "si")]
-    step = {name: page.split(f'<h2 id="{name}">')[1].split("<h2 id=")[0] for name in ("setup", "drc", "lvs", "board", "power", "si")}
+    assert re.findall(r'<h([23]) id="([^"]+)">', page) == [("2", "setup"), ("2", "drc"), ("2", "lvs"), ("2", "mechanical-analysis"), ("2", "power"), ("3", "power-pin-voltages"), ("3", "power-tdr"), ("3", "power-eye"), ("2", "si")]
+    step = {name: page.split(f'<h2 id="{name}">')[1].split("<h2 id=")[0] for name in ("setup", "drc", "lvs", "mechanical-analysis", "power", "si")}
     heads = {name: re.findall(r"<thead><tr>(.*?)</tr></thead>", text) for name, text in step.items()}
     columns = lambda head: [c.replace("<wbr>", "") for c in re.findall(r"<th[^>]*>(.*?)</th>", head)]
     # setup: the inputs (the run's own files named from its folder) and the layout's pins, the stack with the legend's names, the netlist
@@ -729,10 +731,11 @@ def test_report_of_a_run(tmp_path):
     assert '<tr class="fail pick pick-open" tabindex="0"><td>open</td><td class="n">1</td></tr>' in step["lvs"] and '<tr class="fail pick pick-short" tabindex="0"><td>short</td><td class="n">1</td></tr>' in step["lvs"]
     assert sorted(re.findall(r'<g class="(mark[^"]*)">', step["lvs"])) == ["mark mark-open mark-SIG-is-split-over-2-layout-nets"] * 2 + ["mark mark-short mark-A-and-B-are-one-layout-net"]
     # the board: its facts alone (no trace widths, via sizes or spans) and the step's own table, its drawing
-    assert [columns(h)[0] for h in heads["board"]] == ["fact", "net"] and "<td>total thickness</td><td>506.0 µm</td>" in step["board"] and step["board"].count('<svg class="layout"') == 3
+    # (the board step's heading "Mechanical analysis"; its HyperLynx connectivity check left to its file)
+    assert [columns(h)[0] for h in heads["mechanical-analysis"]] == ["fact"] and "<td>total thickness</td><td>506.0 µm</td>" in step["mechanical-analysis"] and step["mechanical-analysis"].count('<svg class="layout"') == 3
     # a table wider than the column stays in it, whole (its headers break at underscores); a long listing cut, its last row naming its file; a run's raw files are no tables
     assert columns(heads["power"][0]) == ["net", "kind"] + [f"quantity_{k}_per_mm2" for k in range(8)] and "quantity_<wbr>0_<wbr>per_<wbr>mm2" in step["power"]
-    assert step["power"].count('<tr class="fail"><td>/3V_1</td>') == 1 and "pins.csv" in step["power"] and "<td>U1.60</td>" in step["power"] and "<td>U1.61</td>" not in step["power"]
+    assert step["power"].count('<tr class="fail"><td>/3V_1</td>') == 1 and "pin_voltages.csv" in step["power"] and "<td>U1.60</td>" in step["power"] and "<td>U1.61</td>" not in step["power"]
     # its figures a section per kind, in KINDS' order: TDR, then the eyes behind a selector of their nets in their natural order
     tdr, eye = (page.split(f'<h3 id="power-{kind}">')[1].split("<h3")[0] for kind in ("tdr", "eye"))
     assert re.findall(r'aria-label="([^"]*) of the demo"', tdr) == ["tdr__D1"] and re.findall(r'aria-label="([^"]*) of the demo"', eye) == ["eye__D1", "eye__D2"]
@@ -849,7 +852,7 @@ def test_kicad_drawings_and_theme(tmp_path):
     both = drawing.kicad(light, dark, "schematic: top")
     assert both.startswith('<picture><source media="(prefers-color-scheme: dark)" srcset="data:image/svg+xml;base64,') and both.count("data:image/svg+xml;base64,") == 2 and 'alt="schematic: top"' in both and "http" not in both
     assert drawing.kicad(light, None, "board").startswith('<img class="paper" alt="board" src="data:image/svg+xml;base64,')
-    assert drawing.kicad(light, dark, "schematic: top", wide=True).startswith("<style>.row > .wide:has(.full:checked) img { max-width: none; }</style><picture>")  # a step's wide part: its full-size box acts on the image
+    assert drawing.kicad(light, dark, "schematic: top", wide=True).startswith("<picture>")  # a step's wide part: its full-size box acts on the image
     theme = layout.board_theme(["F.Cu", "In1.Cu", "B.Cu"], dark=False)
     hexed = lambda rgb: "#{:02X}{:02X}{:02X}".format(*(int(v) for v in re.findall(r"\d+", rgb)))
     assert theme["meta"]["name"] == "layz_adwaita_light" and {k: hexed(v) for k, v in theme["board"]["copper"].items()} == {"f": palette.layer("M3").fill(Scheme.LIGHT), "in1": palette.layer("M2").fill(Scheme.LIGHT), "b": palette.layer("M1").fill(Scheme.LIGHT)}

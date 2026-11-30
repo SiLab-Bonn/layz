@@ -135,7 +135,7 @@ def kicad(light: Path, dark: Path | None, about: str, wide: bool = False) -> str
     box shows a drawing at its own size behind a scroll bar (the page's rule names its own
     drawings alone: this adds an image's)."""
     uri = lambda path: "data:image/svg+xml;base64," + base64.b64encode(Path(path).read_bytes()).decode()
-    full = "<style>.row > .wide:has(.full:checked) img { max-width: none; }</style>" if wide else ""
+    full = ""  # a wide drawing is fitted to the page's width (no "full size" box any more)
     if dark is None:  # drawn for a white page alone: it keeps one on a dark page
         return f'{full}<img class="paper" alt="{escape(about, quote=True)}" src="{uri(light)}">'
     return f'{full}<picture><source media="(prefers-color-scheme: dark)" srcset="{uri(dark)}"><img alt="{escape(about, quote=True)}" src="{uri(light)}"></picture>'

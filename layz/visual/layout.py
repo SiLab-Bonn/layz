@@ -198,8 +198,11 @@ def css(keys: Sequence[str]) -> str:
         ".layout text { fill: var(--ink); font-size: 14px; stroke: none; }",
         ".layout .ly path { stroke-width: 1.2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }",
         ".layout .ly { transition: opacity .15s; }",
-        ".layout .bnd { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }",
-        ".layout .pin circle.dot { fill: var(--ink); } .layout .hit { fill: transparent; stroke: none; }",
+        # no bounding box: the layout's own shapes are its edge
+        ".layout .bnd { display: none; }",
+        # a pin label: small plain text at the pin itself (no dot, no ring), the pad its point
+        ".layout .pin circle.dot { display: none; } .layout .hit { fill: transparent; stroke: none; }",
+        ".layout .pin text { font-size: 7px; font-weight: normal; }",
         ".layout .tip, .layout .named { visibility: hidden; pointer-events: none; }",
         ".layout .tip rect { fill: Canvas; stroke: var(--ink); stroke-width: 1; }",
         ".layout .pin:hover .tip { visibility: visible; }",
@@ -208,8 +211,8 @@ def css(keys: Sequence[str]) -> str:
         ".layout .mark text { fill: var(--s2); font-size: 12px; }",
         # a mark under the pointer, or picked by its table's row (``links``): ringed, its outline heavier
         ".layout .mark { transition: opacity .15s; }",
-        ".layout .mark .halo { fill: none; stroke: var(--s2); stroke-width: 2.5; visibility: hidden; vector-effect: non-scaling-stroke; }",
-        ".layout .mark:hover .halo { visibility: visible; } .layout .mark:hover path { stroke-width: 3; fill-opacity: .4; }",
+        ".layout .mark .halo { fill: none; stroke: var(--s2); stroke-width: 3; visibility: hidden; vector-effect: non-scaling-stroke; }",
+        ".layout .mark:hover .halo { visibility: visible; } .layout .mark:hover path { stroke-width: 3.5; fill-opacity: .7; }",
         # a solid's face: its layer's colour mixed toward the page as the top view's half-clear fill is, then shaded
         (
             ".layout .solid path { fill: color-mix(in srgb, color-mix(in srgb, var(--c) 55%, Canvas) var(--l), black); "
@@ -244,12 +247,14 @@ def css(keys: Sequence[str]) -> str:
 def links(marks: Sequence[Mark]) -> str:
     """The rules that tie a table's rows to a drawing's marks inside one row of a report
     (``flow.visual.pick``; no script): while a row of the table is under the pointer or holds the
-    focus, the marks of its key are ringed and the others fade; a mark under the pointer tints
-    its rows."""
+    focus, the layout under the marks fades and the marks of its key are ringed and filled strongly
+    (the others stay as they are); a mark under the pointer tints its rows."""
     return pick.rules(
         (name for mark in marks for name in mark.names()),
         "mark",
-        " .halo { visibility: visible; }\n path { stroke-width: 3; fill-opacity: .4; }",
+        " .halo { visibility: visible; }\n path { stroke-width: 3.5; fill-opacity: .7; }",
+        fade=".layout .ly",
+        faded=0.25,
     )
 
 
@@ -291,15 +296,16 @@ def top(
     standalone: bool = True,
     hidden: Sequence[str] = (),
 ) -> str:
-    """The layout from above in the page's figure box (640 wide, at most 560 high): each layer's shapes in drawing order, the boundary dashed,
-    each label a dot with its text (its note beside it under the pointer), each mark's outline with
-    its rule over a drawing ``faded`` for it. ``hidden``: layers left out (the implants)."""
+    """The layout from above in the page's figure box (640 wide, at most 560 high), framed by its
+    shapes alone (no boundary drawn): each layer's shapes in drawing order, each label its text at
+    its point, small (its note beside it under the pointer), each mark's outline with its rule over a
+    drawing ``faded`` for it. ``hidden``: layers left out (the implants)."""
     keys = [key for key in geometry.ordered() if key not in hidden and palette.layer(key).visible]
     x0, y0, x1, y1 = geometry.box
-    # the frame and whatever reaches past it (a well's overhang)
-    points = [p for key in keys for polygon in geometry.layers[key] for p in polygon[0]]
-    left, right = min([x0, *(x for x, _ in points)]), max([x1, *(x for x, _ in points)])
-    low, high = min([y0, *(y for _, y in points)]), max([y1, *(y for _, y in points)])
+    # the shapes' own extent (the boundary's where there are none)
+    points = [p for key in keys for polygon in geometry.layers[key] for p in polygon[0]] or [(x0, y0), (x1, y1)]
+    left, right = min(x for x, _ in points), max(x for x, _ in points)
+    low, high = min(y for _, y in points), max(y for _, y in points)
     pad = 14.0
     scale, height, inset = _fitted(right - left, high - low, pad)
 
@@ -313,7 +319,6 @@ def top(
             for polygon in geometry.layers[key]
         )
         groups.append(f'<g class="ly ly-{palette.css_name(key)}">{body}</g>')
-    frame = _path([at(x0, y0), at(x0, y1), at(x1, y1), at(x1, y0)])
     pins = []
     for label in geometry.labels:
         px, py = at(label.x, label.y)
@@ -328,9 +333,8 @@ def top(
             )
         # its net's name a class too (``net-<name>``): a schematic's net under the pointer lights it
         pins.append(
-            f'<g class="pin net-{pick.name(label.text)}"><circle class="hit" cx="{_n(px)}" cy="{_n(py)}" r="12"/>'
-            f'<circle class="dot" cx="{_n(px)}" cy="{_n(py)}" r="3.5"/>'
-            f'<text x="{_n(px + 6)}" y="{_n(py + 5)}">{escape(label.text)}</text>{tip}</g>'
+            f'<g class="pin net-{pick.name(label.text)}"><circle class="hit" cx="{_n(px)}" cy="{_n(py)}" r="5"/>'
+            f'<text x="{_n(px)}" y="{_n(py)}">{escape(label.text)}</text>{tip}</g>'
         )
     found = []
     for mark in marks:
@@ -350,7 +354,7 @@ def top(
     return (
         f'<svg class="layout{" faded" if faded else ""}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(height)}" '
         f'role="img" aria-label="layout, top view">{_style(keys, standalone)}{tied}{"".join(groups)}'
-        f'<path class="bnd" d="{frame}"/>{"".join(found)}{"".join(pins)}{_named(keys, pad, height - 8)}</svg>'
+        f'{"".join(found)}{"".join(pins)}{_named(keys, pad, height - 8)}</svg>'
     )
 
 
@@ -466,9 +470,10 @@ def legend(keys: Sequence[str]) -> str:
     return f'<fieldset class="layers layout">{rows}</fieldset>'
 
 
-def views(name: str, drawings: Sequence[tuple[str, str]]) -> str:
+def views(name: str, drawings: Sequence[tuple[str, str]], title: str = "") -> str:
     """Several drawings of one layout in one place on a page, a radio button to each (its label and
-    its SVG): the first shown at first. ``name`` tells this switch from a page's others."""
+    its SVG): the first shown at first; ``title`` the switch's label, left of its buttons. ``name``
+    tells this switch from a page's others."""
     slug = palette.css_name(name)
     buttons = "".join(
         f'<label><input type="radio" name="view-{slug}" class="pick-{index}"{" checked" if index == 0 else ""}> {escape(label)}</label> '
@@ -479,7 +484,8 @@ def views(name: str, drawings: Sequence[tuple[str, str]]) -> str:
         f".views-{slug}:has(.pick-{index}:checked) .view-{index} {{ display: block; }}"
         for index in range(len(drawings))
     )
-    return f'<div class="views views-{slug}"><style>{rules}</style><fieldset>{buttons}</fieldset>{shown}</div>'
+    said = f'<span class="group">{escape(title)}</span> ' if title else ""
+    return f'<div class="views views-{slug}"><style>{rules}</style><fieldset>{said}{buttons}</fieldset>{shown}</div>'
 
 
 SIDES = (-35, 55, 145, 235)  # the sides a report's solids are seen from

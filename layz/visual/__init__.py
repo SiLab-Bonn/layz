@@ -114,6 +114,7 @@ class Points:
     values: list[float] | None = None
     value_label: str = ""
     log: bool = False  # the values' colours by decade
+    ramp: Ramp = Ramp.DENSITY  # the values' colours (Ramp.BLUE_RED: as a board's maps)
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,7 @@ class Shape:
     y: list[float]
     label: str = ""
     filled: bool = False
+    outline: bool = False  # a quiet solid line, not dashed: a board's copper under what is plotted on it
 
 
 @dataclass(frozen=True)
@@ -210,6 +212,9 @@ class Plot:
     x2: SecondAxis | None = None
     # x and y to one scale (a board's map in mm: a square stays square)
     equal: bool = False
+    # a board (or a chip) from above: drawn as a picture of it, the figure's full width, no frame,
+    # ticks or axis labels, a scale bar under it (implies ``equal``)
+    board: bool = False
 
     def every_map(self) -> list[Heatmap]:
         """Its maps in drawing order: ``heatmap``, then ``maps``."""
@@ -235,6 +240,7 @@ class Plot:
             "notes",
             "x2",
             "equal",
+            "board",
         ):
             if not spec[name]:
                 del spec[name]
@@ -248,6 +254,13 @@ class Plot:
                 del heatmap["ramp"]
         if spec.get("traces"):
             spec["traces"]["ramp"] = spec["traces"]["ramp"].name
+        for points in spec.get("points", ()):
+            points["ramp"] = points["ramp"].name
+            if points["ramp"] == Ramp.DENSITY.name:
+                del points["ramp"]
+        for shape in spec.get("shapes", ()):
+            if not shape["outline"]:
+                del shape["outline"]
         return spec
 
     @classmethod
@@ -269,7 +282,7 @@ class Plot:
             heatmap=_heatmap(heatmap) if heatmap else None,
             maps=[_heatmap(heatmap) for heatmap in given.get("maps", ())],
             traces=_traces(given["traces"]) if given.get("traces") else None,
-            points=[Points(**points) for points in given.get("points", ())],
+            points=[Points(**{**points, "ramp": Ramp[points.get("ramp", Ramp.DENSITY.name)]}) for points in given.get("points", ())],
             shapes=[Shape(**shape) for shape in given.get("shapes", ())],
             notes=[Note(**note) for note in given.get("notes", ())],
             x2=SecondAxis(**x2) if x2 else None,

@@ -194,7 +194,7 @@ def page_css() -> str:
         "h1, h2 { border-bottom: 1px solid var(--guide); padding-bottom: .2em; } h2 { margin-top: 1.6em; }\n"
         "table { border-collapse: collapse; } th, td { border: 1px solid CanvasText; padding: .2em .5em; text-align: left; }\n"
         "th.n, td.n { text-align: right; white-space: nowrap; }\n"
-        "td.pass, tr.pass td { color: var(--s3); } td.fail, tr.fail td { color: var(--s2); } td.held, tr.held td { color: var(--s4); }\n"
+        "td.fail, tr.fail td { color: var(--s2); }\n"  # red for what failed alone: nothing green, nothing amber
         ".summary td:nth-child(2) { white-space: nowrap; }\n"
         "pre { overflow-x: auto; margin: 0; }\n"
         # an image drawn for a white page keeps one on a dark page
@@ -215,11 +215,10 @@ def page_css() -> str:
         # tabs: a row of radio buttons, a tab's nets under it
         ".tabs fieldset { border: 0; padding: 0; margin: .3em 0; } .tabs label { white-space: nowrap; margin-right: .8em; }\n"
         ".tabs fieldset.kinds { border-bottom: 1px solid var(--guide); padding-bottom: .3em; }\n"
-        ".layers.maps .group { margin-right: .6em; color: var(--guide); }\n"
+        ".views .group { margin-right: .6em; }\n"
         # a step's wide part: under its tables and figures across both columns, fitted to the page's
         # width, or at its own size behind a scroll bar while its box is ticked
         ".row > .wide { grid-column: 1 / -1; overflow-x: auto; position: static; }\n"
-        ".row > .wide:has(.full:checked) :is(svg[viewBox], img) { max-width: none; width: auto; }\n"
         # what picks a part of a drawing (a table's row, a listing's line), a listing's colours, the page on paper
         + pick.css()
         + code.css()
@@ -254,7 +253,7 @@ def print_css() -> str:
 def _table_html(table: Table, picks: Collection[str] = ()) -> str:
     """A table as HTML, its numeric columns' headers to the right as their cells; its rows that
     name one of ``picks`` (what the step's drawings mark) can be picked."""
-    text = table.html(picks, hide=("pass",))  # a check's verdict is its row's colour: green passed, red failed
+    text = table.html(picks, hide=("pass",))  # a failed check's row is red; others plain
     for column in table.columns:
         if table.numeric(column):
             text = text.replace(f"<th>{escape(column)}</th>", f'<th class="n">{escape(column)}</th>', 1)
@@ -324,7 +323,7 @@ def maps_html(plot: Plot, ident: str) -> str:
         word, _, name = key.partition(" ")
         groups.setdefault(word, []).append(name or word)
     rows = "".join(
-        f'<fieldset class="layers maps"><span class="group">{escape(word)}s:</span> '
+        '<fieldset class="layers maps">'  # the boxes' names say what they are: no "nets:", "layers:"
         + "".join(
             f'<label><input type="checkbox" class="show-map-{pick.name(f"{word} {name}")}" checked> {escape(name)}</label> '
             for name in names
@@ -348,6 +347,7 @@ def maps_html(plot: Plot, ident: str) -> str:
                 ("linear", svg.svg(scaled(False), standalone=False, ident=f"{ident}-linear")),
                 ("log", svg.svg(scaled(True), standalone=False, ident=f"{ident}-log")),
             ],
+            title="colour scale",
         )
     else:
         shown = svg.svg(plot, standalone=False, ident=ident)
@@ -396,12 +396,7 @@ def _row_html(step: Step, place: str) -> str:
         return "".join(made)
 
     right = f"<div>{drawn(step.shown, 0)}</div>" if step.shown or step.wide else ""
-    full = (
-        '<label><input type="checkbox" class="full"> full size</label>'
-        if any(isinstance(item, Drawing) for item in step.wide)
-        else ""
-    )
-    wide = f'<div class="wide">{full}{drawn(step.wide, len(step.shown))}</div>' if step.wide else ""
+    wide = f'<div class="wide">{drawn(step.wide, len(step.shown))}</div>' if step.wide else ""  # fitted to the page's width
     return f'<div class="row{" across" if step.across else ""}"><div>{tables}</div>{right}{wide}</div>'
 
 

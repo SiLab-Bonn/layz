@@ -29,17 +29,18 @@ def css() -> str:
     )
 
 
-def rules(names: Iterable[str], part: str, lit: str, faded: float = 0.15) -> str:
+def rules(names: Iterable[str], part: str, lit: str, faded: float = 0.15, fade: str | None = None) -> str:
     """The rules that tie picks to a drawing's parts of class ``part``: every part fades (to
     ``faded`` of itself) while any pick of the row is active, but the active pick's own, which take
     the declarations ``lit`` (a selector's tail and its declarations each:
     ``" path { stroke-width: 3; }"``; several split by a line); a part under the pointer tints its
-    picks."""
+    picks. ``fade``: what fades instead of the other parts (a selector: a layout's layers under its
+    marks), the other parts then left as they are."""
     active = ":is(:hover, :focus)"
     found = list(dict.fromkeys(names))
     if not found:
         return ""
-    out = [f".row:has(.pick{active}) .{part} {{ opacity: {faded:g}; }}"]
+    out = [f".row:has(.pick{active}) {fade or '.' + part} {{ opacity: {faded:g}; }}"]
     for each in found:
         picked = f".row:has(.pick-{each}{active}) .{part}-{each}"
         out.append(f"{picked} {{ opacity: 1; }}")

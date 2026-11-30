@@ -186,8 +186,9 @@ class LayerStyle:
 
 
 def metal_hue(level: int) -> Hue:
-    """The hue of metal ``level`` (from 1): seven hues in a cycle, blue first."""
-    cycle = (Hue.BLUE, Hue.PURPLE, Hue.ORANGE, Hue.YELLOW, Hue.BROWN, Hue.GREEN, Hue.RED)
+    """The hue of metal ``level`` (from 1), up the blue-to-red ramp the maps use: blue, purple, red,
+    orange, yellow, then brown and green for a stack of more."""
+    cycle = (Hue.BLUE, Hue.PURPLE, Hue.RED, Hue.ORANGE, Hue.YELLOW, Hue.BROWN, Hue.GREEN)
     return cycle[(level - 1) % len(cycle)]
 
 

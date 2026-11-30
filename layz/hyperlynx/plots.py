@@ -171,17 +171,17 @@ def plot_dc(run: Path, out: Path, ret: Path | None = None, *, drop_scale_mV: tup
     cur = np.array([abs(float(c["current_A"])) for c in vias])
     if len(cur) and cur.max() > 0:
         floor = max(1e-6, cur[cur > 0].min())  # a via without current: the scale's low end
-        panels = []
+        outline = _outline(run, set(sup) | set(ref))  # both sides' copper: one picture of the board for each
         for side, name in ((sup, "supply"), (ref, "return")):
             sel = [k for k, c in enumerate(vias) if c["net"] in side]
             if not sel:  # a side may have no vias (a board's return run of a supply without any)
                 continue
             x, y = np.array([float(vias[k]["x1"]) for k in sel]), np.array([float(vias[k]["y1"]) for k in sel])
             keep = _thinned(x, y, cur[sel])
-            points = Points(x=x[keep].tolist(), y=y[keep].tolist(), values=np.maximum(cur[sel][keep], floor).tolist(), value_label="Via current (A)", log=True)
-            panels.append(_board_plot(name, f"Via current, {name}: {len(sel)} vias, max {cur[sel].max():.3g} A", points))
-        if panels:
-            paths += figures.write(_shown(panels, "dc_via_current", ""), out / "dc_via_current")
+            points = Points(x=x[keep].tolist(), y=y[keep].tolist(), values=np.maximum(cur[sel][keep], floor).tolist(), value_label="Via current (A)", log=True, ramp=Ramp.BLUE_RED)
+            spec = _board_plot(f"dc_via_current__{name}", f"Via current, {name}: {len(sel)} vias, max {cur[sel].max():.3g} A", points)
+            spec.shapes = outline
+            paths += figures.write(spec, out / f"dc_via_current__{name}")  # a page's selector switches the sides
 
     runs = [("Supply", run, sup)] + ([("Return", ret, ref)] if ret is not None else [])
     losses = [(side, r, load_thermal(f), _loss(ports, volts)) for side, r, volts in runs for f in sorted(r.glob("Thermal_*.txt"))]
@@ -196,10 +196,29 @@ def plot_dc(run: Path, out: Path, ret: Path | None = None, *, drop_scale_mV: tup
 
 
 def _to_scale(spec: Plot) -> Plot:
-    """A plot of a board from above, x and y in metres, at one scale for both; unless its axes take
-    different prefixes (x in mm beside y in µm: the renderers scale each axis in its own unit)."""
+    """A plot of a board from above, x and y in metres, at one scale for both (unless its axes take
+    different prefixes: x in mm beside y in µm), drawn as a picture of the board (``Plot.board``:
+    no frame or ticks, a scale bar)."""
     spec.equal = axes.x_axis(spec).factor == axes.y_axis(spec).factor
+    spec.board = True
     return spec
+
+
+def _outline(run: Path, nets: set[str]) -> list[Shape]:
+    """The copper of ``nets`` on every layer of a run's board, seen from above, as quiet outlines
+    (``Shape.outline``) in metres: what a board's points are plotted on."""
+    import shapely
+
+    from layz.report import board as boardfile
+
+    board = boardfile.read(next((run / "board").glob("*.hyp")))
+    found = [g for g in boardfile.net_copper(board, nets).values() if not g.is_empty]
+    if not found:
+        return []
+    union = shapely.union_all(found)
+    bounds = union.bounds
+    tol = max(bounds[2] - bounds[0], bounds[3] - bounds[1]) / 2000
+    return [Shape(x=[p[0] for p in ring], y=[p[1] for p in ring], outline=True) for ring in _rings(union, tol)]
 
 
 def _board_plot(name: str, title: str, points: Points) -> Plot:

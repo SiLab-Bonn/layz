@@ -32,9 +32,11 @@ from layz.visual.table import Table
 KINDS = {"dc_voltage_drop": "Voltage drop", "dc_current_density": "Current density", "dc_via_current": "Via current", "dc_loss_map": "Loss", "dc_pin_voltage": "Pin voltages", "tdr": "TDR", "eye": "Eye", "waveforms": "Waveforms", "crosstalk": "Crosstalk", "sparams": "S-parameters"}
 # the kind each of a step's tables (its CSV's name) goes with; a table of none stays in the step's
 # own row (power integrity's per-net review)
-TABLE_KIND = {"dc_drop": "dc_voltage_drop", "resistance": "dc_voltage_drop", "current_density": "dc_current_density", "dc_loss": "dc_loss_map", "pins": "dc_pin_voltage", "tdr": "tdr", "eyes": "eye", "eyes_clk_cmd": "eye", "crosstalk": "crosstalk", "sparams": "sparams"}
+TABLE_KIND = {"dc_drop": "dc_voltage_drop", "resistance": "dc_voltage_drop", "current_density": "dc_current_density", "dc_loss": "dc_loss_map", "pin_voltages": "dc_pin_voltage", "via_currents": "dc_via_current", "pins": "dc_pin_voltage", "tdr": "tdr", "eyes": "eye", "eyes_clk_cmd": "eye", "crosstalk": "crosstalk", "sparams": "sparams"}
 LEFT_OUT = {"dc_pin_voltage"}  # figures a report leaves out (the pins' table holds their values)
-TABLES_LEFT_OUT = {"resistance"}  # tables a report leaves to their files (the per-net table has each net's R min and max)
+TABLES_LEFT_OUT = {"resistance", "pins", "connectivity"}  # tables a report leaves to their files (the per-net table has each net's R min and max; pin_voltages the worst pins; connectivity: the HyperLynx board's pins its copper misses)
+WIDE_TABLES = {"dc_config"}  # tables across the page under the step's own row: a setup's overview
+TITLES = {"sparams": "S-parameters", "board": "Mechanical analysis"}  # headings other than a step's name in words
 ACRONYMS = {"drc": "DRC", "lvs": "LVS", "pex": "PEX", "dc": "DC", "si": "SI", "pi": "PI", "tdr": "TDR", "hyp": "HyperLynx"}
 
 STATUS = {"ok": Status.OK, "warnings": Status.WARNINGS, "errors": Status.ERRORS, "failed": Status.FAILED, "skipped": Status.SKIPPED, "pending": Status.NOT_RUN}
@@ -43,9 +45,9 @@ MOST_ROWS = 60  # a longer table cut to this many rows, its last saying how many
 
 def title(name: str) -> str:
     """A step's name as its heading: words, its acronyms in capitals (power_integrity: Power
-    integrity; drc: DRC; sparams: S-parameters)."""
-    if name == "sparams":
-        return "S-parameters"
+    integrity; drc: DRC; sparams: S-parameters; board: Mechanical analysis)."""
+    if name in TITLES:
+        return TITLES[name]
     words = " ".join(ACRONYMS.get(word, word) for word in name.split("_"))
     return words[:1].upper() + words[1:]
 
@@ -107,6 +109,8 @@ def build(folder: Path) -> Report:
             shown.append(_views("board", "board, from above", on_board, keys))
         named = _tables(out)  # the step's own tables, whole: what its result counts
         own = [table for _, table in named]
+        wide += [table for stem, table in named if stem in WIDE_TABLES]
+        named = [(stem, table) for stem, table in named if stem not in WIDE_TABLES]
         made = _figures(out)
         kinds = _kinds(made, named)
         sections = []

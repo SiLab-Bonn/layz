@@ -266,16 +266,16 @@ def _panel(
         else:
             scale = axes.points_scale(points)
             values = _scaled(points.values, scale.factor)
-            mapped = ax.scatter(px, py, s=5, c=values, cmap=density_map(), norm=_norm(scale), linewidths=0, zorder=3)
+            mapped = ax.scatter(px, py, s=5, c=values, cmap=density_map(points.ramp), norm=_norm(scale), linewidths=0, zorder=3)
             _bar(fig, ax, mapped, scale)
     for shape in plot.shapes:
         ax.fill(
             _scaled(shape.x, x.factor),
             _scaled(shape.y, y.factor),
             facecolor=palette.paper(scheme) if shape.filled else "none",
-            edgecolor=palette.ink(scheme),
-            linestyle="-" if shape.filled else "--",
-            linewidth=0.6,
+            edgecolor=palette.quiet(scheme) if shape.outline else palette.ink(scheme),
+            linestyle="-" if shape.filled or shape.outline else "--",
+            linewidth=0.4 if shape.outline else 0.6,
             zorder=2.6,
         )
         if shape.label:
@@ -314,8 +314,22 @@ def _panel(
         second.set_xlabel(top.label)
         _ticked(second.xaxis, top)
         ax.tick_params(axis="x", which="both", top=False)
-    if plot.equal:
+    if plot.equal or plot.board:
         ax.set_aspect("equal", adjustable="box")
+    if plot.board:  # a picture of the board: no frame, ticks or labels, a scale bar under it
+        from .svg import scale_length
+
+        span = x.high - x.low
+        length = scale_length(span)
+        ax.set_axis_off()
+        if length:
+            y_bar = y.low - 0.06 * (y.high - y.low)
+            ax.plot([x.low, x.low + length], [y_bar, y_bar], color=palette.ink(scheme), linewidth=1.5, clip_on=False)
+            ax.text(x.low + length + 0.01 * span, y_bar, f"{length:g} {axes.unit_of(x.label)[1]}", va="center", clip_on=False)
+        ax.set_title("\n".join(axes.wrapped(plot.title)))
+        if axes.legend_entries(plot):
+            ax.legend(title=plot.legend_title, loc=_corner(axes.legend_corner(plot, x, y)))
+        return
     if edge:
         ax.set_xlabel(x.label)
     ax.set_ylabel("\n".join(axes.wrapped(y.label, upright=True)))
