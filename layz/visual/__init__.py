@@ -21,6 +21,8 @@ from typing import Any
 
 import numpy as np
 
+from .palette import Ramp
+
 
 @dataclass(frozen=True)
 class Marker:
@@ -63,6 +65,10 @@ class Heatmap:
     # inside them alone and its cells' values run smoothly into each other, so that it takes the
     # form of what it is a map of (a board's copper, a layout's metal) and not of its grid
     outline: list[list[tuple[float, float]]] = field(default_factory=list)
+    # what a page's boxes show or hide it by, each a group's word and a name ("net /3V_1", "layer
+    # M3"): a box to each name, a row of boxes to each group (``Plot.maps``)
+    keys: list[str] = field(default_factory=list)
+    ramp: Ramp = Ramp.DENSITY
 
     def __post_init__(self) -> None:
         columns, rows = len(self.x) - 1, len(self.y) - 1
@@ -164,6 +170,11 @@ class Plot:
     # a map over x and y (``Heatmap``: an eye, a decision-path density), x and series empty or
     # curves over it
     heatmap: Heatmap | None = None
+    # further maps over the same axes on the one colour scale, drawn in order over ``heatmap`` (a
+    # board's maps per net and layer, each shown or hidden by a page's boxes: ``Heatmap.keys``)
+    maps: list[Heatmap] = field(default_factory=list)
+    # a page shows the maps' colours linear and by decade behind a switch
+    scales: bool = False
     # the series drawn dashed (a reference beside what is measured), by their labels
     dashed: list[str] = field(default_factory=list)
     # points scattered over the axes, outlines and short texts on them
@@ -174,6 +185,10 @@ class Plot:
     x2: SecondAxis | None = None
     # x and y to one scale (a board's map in mm: a square stays square)
     equal: bool = False
+
+    def every_map(self) -> list[Heatmap]:
+        """Its maps in drawing order: ``heatmap``, then ``maps``."""
+        return [*([self.heatmap] if self.heatmap is not None else []), *self.maps]
 
     def to_json(self) -> dict[str, Any]:
         """The spec as a record keeps it (``dataclasses.asdict``, NaN as it is: the writers make it
@@ -186,6 +201,8 @@ class Plot:
             "y_markers",
             "x_bands",
             "heatmap",
+            "maps",
+            "scales",
             "dashed",
             "points",
             "shapes",
@@ -195,8 +212,14 @@ class Plot:
         ):
             if not spec[name]:
                 del spec[name]
-        if spec.get("heatmap") and not spec["heatmap"]["annotate"]:
-            del spec["heatmap"]["annotate"]
+        for heatmap in [spec["heatmap"]] if spec.get("heatmap") else []:
+            heatmap.pop("annotate") if not heatmap["annotate"] else None
+        for heatmap in [*([spec["heatmap"]] if spec.get("heatmap") else []), *spec.get("maps", ())]:
+            if not heatmap["keys"]:
+                del heatmap["keys"]
+            heatmap["ramp"] = heatmap["ramp"].name
+            if heatmap["ramp"] == Ramp.DENSITY.name:
+                del heatmap["ramp"]
         return spec
 
     @classmethod
@@ -208,19 +231,27 @@ class Plot:
         heatmap = given.pop("heatmap", None)
         y_range = given.pop("y_range", None)
         x2 = given.pop("x2", None)
-        typed = ("x_markers", "y_markers", "x_bands", "points", "shapes", "notes")
+        typed = ("x_markers", "y_markers", "x_bands", "points", "shapes", "notes", "maps")
         return cls(
             **{name: value for name, value in given.items() if name not in typed},
             y_range=(float(y_range[0]), float(y_range[1])) if y_range else None,
             x_markers=[Marker(**marker) for marker in given.get("x_markers", ())],
             y_markers=[Marker(**marker) for marker in given.get("y_markers", ())],
             x_bands=[Band(**band) for band in given.get("x_bands", ())],
-            heatmap=Heatmap(**heatmap) if heatmap else None,
+            heatmap=_heatmap(heatmap) if heatmap else None,
+            maps=[_heatmap(heatmap) for heatmap in given.get("maps", ())],
             points=[Points(**points) for points in given.get("points", ())],
             shapes=[Shape(**shape) for shape in given.get("shapes", ())],
             notes=[Note(**note) for note in given.get("notes", ())],
             x2=SecondAxis(**x2) if x2 else None,
         )
+
+
+def _heatmap(spec: Mapping[str, Any]) -> Heatmap:
+    """A map from its JSON (``Plot.to_json``), its ramp by name."""
+    given = dict(spec)
+    ramp = Ramp[given.pop("ramp")] if "ramp" in given else Ramp.DENSITY
+    return Heatmap(**given, ramp=ramp)
 
 
 @dataclass

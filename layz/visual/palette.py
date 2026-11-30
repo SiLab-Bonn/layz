@@ -134,10 +134,20 @@ def curves(scheme: Scheme) -> tuple[str, ...]:
     return tuple(series(index, scheme) for index in range(len(series_hues())))
 
 
-def density() -> tuple[str, ...]:
-    """A map's colours from its least value to its greatest (an eye's density, a capacitance, a
-    current): blue through purple, red and orange to yellow, the same on a light and a dark page (a
-    map is an image; an empty cell shows the page)."""
+class Ramp(Enum):
+    """A map's colours from its least value to its greatest: ``DENSITY`` blue through purple, red
+    and orange to yellow (an eye's density, a capacitance); ``BLUE_RED`` blue through purple to red
+    (a voltage drop, a current density: blue low, red high)."""
+
+    DENSITY = auto()
+    BLUE_RED = auto()
+
+
+def density(ramp: Ramp = Ramp.DENSITY) -> tuple[str, ...]:
+    """A map's colours from its least value to its greatest along ``ramp``, the same on a light and
+    a dark page (a map is an image; an empty cell shows the page)."""
+    if ramp is Ramp.BLUE_RED:
+        return (Hue.BLUE.shade(4), Hue.BLUE.shade(2), Hue.PURPLE.shade(3), Hue.RED.shade(2), Hue.RED.shade(4))
     return (Hue.BLUE.shade(4), Hue.PURPLE.shade(3), Hue.RED.shade(2), Hue.ORANGE.shade(2), Hue.YELLOW.shade(1))
 
 

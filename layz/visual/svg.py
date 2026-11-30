@@ -20,7 +20,7 @@ import zlib
 from collections.abc import Sequence
 from html import escape
 
-from . import Figure, Heatmap, Plot, Points, axes, palette
+from . import Figure, Heatmap, Plot, Points, axes, palette, pick
 from .axes import Axis, Corner, Scale
 from .style import page_figure
 
@@ -81,9 +81,9 @@ def _unit(label: str) -> str:
     return axes.unit_of(label)[1]
 
 
-def density_colour(share: float) -> tuple[int, int, int]:
-    """A map's colour at ``share`` of the way from its least value to its greatest (0 to 1)."""
-    stops = [tuple(int(stop[i : i + 2], 16) for i in (1, 3, 5)) for stop in palette.density()]
+def density_colour(share: float, ramp: palette.Ramp = palette.Ramp.DENSITY) -> tuple[int, int, int]:
+    """A map's colour at ``share`` of the way from its least value to its greatest (0 to 1) along ``ramp``."""
+    stops = [tuple(int(stop[i : i + 2], 16) for i in (1, 3, 5)) for stop in palette.density(ramp)]
     at = min(max(share, 0.0), 1.0) * (len(stops) - 1)
     index = min(int(at), len(stops) - 2)
     low, high, part = stops[index], stops[index + 1], at - index
@@ -187,12 +187,14 @@ def _frame(box: _Box, *, x_labels: bool, y_labels: bool, top: Axis | None) -> st
     return "".join(out)
 
 
-def _bar(scale: Scale, left: float, top: float, bottom: float, name: str) -> str:
-    """A colour bar 14 wide from ``left``: the density colours bottom to top, framed, ticked and
+def _bar(
+    scale: Scale, left: float, top: float, bottom: float, name: str, ramp: palette.Ramp = palette.Ramp.DENSITY
+) -> str:
+    """A colour bar 14 wide from ``left``: the ramp's colours bottom to top, framed, ticked and
     titled as resolved."""
     stops = "".join(
-        f'<stop offset="{index / (len(palette.density()) - 1):.3f}" stop-color="{colour}"/>'
-        for index, colour in enumerate(palette.density())
+        f'<stop offset="{index / (len(palette.density(ramp)) - 1):.3f}" stop-color="{colour}"/>'
+        for index, colour in enumerate(palette.density(ramp))
     )
     out = [
         f'<defs><linearGradient id="{name}" x1="0" y1="1" x2="0" y2="0">{stops}</linearGradient></defs>',
@@ -235,7 +237,7 @@ def _map(heatmap: Heatmap, box: _Box, scale: Scale, name: str) -> str:
 
     def pixel(value: float | None) -> tuple[int, int, int, int]:
         share = scale.at(value)
-        return (0, 0, 0, 0) if math.isnan(share) else (*density_colour(share), 255)
+        return (0, 0, 0, 0) if math.isnan(share) else (*density_colour(share, heatmap.ramp), 255)
 
     if _even(xs) and _even(ys):
         rows = [[pixel(value) for value in row] for row in reversed(heatmap.z)]
@@ -278,6 +280,8 @@ def _map(heatmap: Heatmap, box: _Box, scale: Scale, name: str) -> str:
                         f'<text class="cell{" light" if share < 0.5 else ""}" x="{_number((xs[i] + xs[i + 1]) / 2)}" '
                         f'y="{_number((ys[j] + ys[j + 1]) / 2 + 4)}">{_value(value * scale.factor)}</text>'
                     )
+    if heatmap.keys:  # a page's boxes show or hide it by its keys (``map_boxes``)
+        return f'<g class="map {" ".join(f"map-{pick.name(key)}" for key in heatmap.keys)}">{"".join(out)}</g>'
     return "".join(out)
 
 
@@ -364,8 +368,12 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
     out: list[str] = []
     x, y = box.x, box.y
     top = axes.second_axis(x, plot.x2) if plot.x2 is not None else None
-    if plot.heatmap is not None:
-        out.append(_map(plot.heatmap, box, axes.heatmap_scale(plot.heatmap), name))
+    maps = plot.every_map()
+    if maps:
+        one = axes.maps_scale(maps)
+        out += [
+            _map(heatmap, box, one, name if index == 0 else f"{name}-{index}") for index, heatmap in enumerate(maps)
+        ]
     for band in plot.x_bands:
         low, high = box.px(x.of(band.low)), box.px(x.of(band.high))
         if math.isnan(low) or math.isnan(high):
@@ -485,8 +493,17 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
             out.append(
                 f'<g class="{cls}">{_key(corner, row + (1 if plot.legend_title else 0), label, line=line, marked=True)}</g>'
             )
-    if plot.heatmap is not None:
-        out.append(_bar(axes.heatmap_scale(plot.heatmap), box.right + 12, box.top, box.bottom, f"{name}-map"))
+    if plot.every_map():
+        out.append(
+            _bar(
+                axes.maps_scale(plot.every_map()),
+                box.right + 12,
+                box.top,
+                box.bottom,
+                f"{name}-map",
+                plot.every_map()[0].ramp,
+            )
+        )
     for index, points in enumerate(plot.points):
         if points.values is not None:
             out.append(_bar(axes.points_scale(points), box.right + 12, box.top, box.bottom, f"{name}-points{index}"))
@@ -535,12 +552,12 @@ def _margins(
     left = (34 + widest * 7.6 + 17 * (len(axes.wrapped(y.label, upright=True)) - 1)) if y_labels else 14
     lines = len(axes.wrapped(plot.title))
     top = 12 + (4 + 18 * lines if lines else 0) + (40 if plot.x2 is not None else 0)
-    barred = plot.heatmap is not None or any(points.values is not None for points in plot.points)
+    barred = bool(plot.every_map()) or any(points.values is not None for points in plot.points)
     right = 16.0
     if barred:
         scale = (
-            axes.heatmap_scale(plot.heatmap)
-            if plot.heatmap is not None
+            axes.maps_scale(plot.every_map())
+            if plot.every_map()
             else axes.points_scale(next(points for points in plot.points if points.values is not None))
         )
         right = 12 + 14 + 22 + max((len(label) for label in scale.labels), default=1) * 7.6 + 22

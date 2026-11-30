@@ -29,9 +29,9 @@ from .axes import Axis, Corner, Scale
 from .palette import Scheme
 
 
-def density_map() -> LinearSegmentedColormap:
-    """A map's colours, least to greatest (``palette.density``)."""
-    return LinearSegmentedColormap.from_list("adwaita_density", palette.density())
+def density_map(ramp: palette.Ramp = palette.Ramp.DENSITY) -> LinearSegmentedColormap:
+    """A map's colours, least to greatest, along ``ramp`` (``palette.density``)."""
+    return LinearSegmentedColormap.from_list(f"adwaita_{ramp.name.lower()}", palette.density(ramp))
 
 
 def _math(label: str) -> str:
@@ -75,11 +75,21 @@ def _wound(rings: Sequence[Sequence[tuple[float, float]]]) -> list[list[tuple[fl
     return out
 
 
-def _heatmap(fig: Drawn, ax: Axes, heatmap: Heatmap, x: Axis, y: Axis, scheme: Scheme) -> None:
+def _heatmap(
+    fig: Drawn,
+    ax: Axes,
+    heatmap: Heatmap,
+    x: Axis,
+    y: Axis,
+    scheme: Scheme,
+    scale: Scale | None = None,
+    bar: bool = True,
+) -> None:
     """``heatmap`` on its cells' edges in the density colours, its colour bar beside the plot (by
     decade on a log scale), an empty cell (NaN or None, on a log scale one at or under 0 as well)
-    the paper; each cell's value written in it where the map asks."""
-    scale = axes.heatmap_scale(heatmap)
+    the paper; each cell's value written in it where the map asks. ``scale``: the plot's maps' one
+    scale (their own where it is none); ``bar``: its colour bar drawn (the first of a plot's maps)."""
+    scale = scale if scale is not None else axes.heatmap_scale(heatmap)
     z = np.asarray([[math.nan if value is None else value for value in row] for row in heatmap.z], dtype=np.float64)
     z = z * scale.factor
     if heatmap.log:
@@ -95,12 +105,18 @@ def _heatmap(fig: Drawn, ax: Axes, heatmap: Heatmap, x: Axis, y: Axis, scheme: S
             origin="lower",
             aspect="auto",
             interpolation="bilinear",
-            cmap=density_map(),
+            cmap=density_map(heatmap.ramp),
             norm=_norm(scale),
         )
     else:
         mesh = ax.pcolormesh(
-            xs, ys, np.ma.masked_invalid(z), cmap=density_map(), norm=_norm(scale), shading="flat", rasterized=True
+            xs,
+            ys,
+            np.ma.masked_invalid(z),
+            cmap=density_map(heatmap.ramp),
+            norm=_norm(scale),
+            shading="flat",
+            rasterized=True,
         )
     if rings:
         rings = _wound(rings)
@@ -109,7 +125,8 @@ def _heatmap(fig: Drawn, ax: Axes, heatmap: Heatmap, x: Axis, y: Axis, scheme: S
             code for ring in rings for code in (MplPath.MOVETO, *[MplPath.LINETO] * (len(ring) - 1), MplPath.CLOSEPOLY)
         ]
         mesh.set_clip_path(MplPath(corners, codes), transform=ax.transData)
-    _bar(fig, ax, mesh, scale)
+    if bar:
+        _bar(fig, ax, mesh, scale)
     if heatmap.annotate:
         for j, row in enumerate(z):
             for i, value in enumerate(row):
@@ -198,8 +215,10 @@ def _panel(
     if plot.figure is not None:
         raise ValueError(f"{plot.name} is a drawn figure ({plot.figure}), not a spec to render")
     xs = _scaled(plot.x, x.factor)
-    if plot.heatmap is not None:
-        _heatmap(fig, ax, plot.heatmap, x, y, scheme)
+    maps = plot.every_map()
+    one = axes.maps_scale(maps) if maps else None
+    for index, heatmap in enumerate(maps):  # on the maps' one scale, one colour bar
+        _heatmap(fig, ax, heatmap, x, y, scheme, one, bar=index == 0)
     heaviest = max((path["count"] for path in plot.paths), default=1)
     for path in plot.paths:
         ys = _scaled(path["y"], y.factor)

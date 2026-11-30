@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from html import escape
 from pathlib import Path
@@ -215,6 +215,7 @@ def page_css() -> str:
         # tabs: a row of radio buttons, a tab's nets under it
         ".tabs fieldset { border: 0; padding: 0; margin: .3em 0; } .tabs label { white-space: nowrap; margin-right: .8em; }\n"
         ".tabs fieldset.kinds { border-bottom: 1px solid var(--guide); padding-bottom: .3em; }\n"
+        ".layers.maps .group { margin-right: .6em; color: var(--guide); }\n"
         # a step's wide part: under its tables and figures across both columns, fitted to the page's
         # width, or at its own size behind a scroll bar while its box is ticked
         ".row > .wide { grid-column: 1 / -1; overflow-x: auto; position: static; }\n"
@@ -310,6 +311,49 @@ def html(report: Report) -> str:
     return "\n".join(parts) + "\n"
 
 
+def maps_html(plot: Plot, ident: str) -> str:
+    """A plot of keyed maps (``Heatmap.keys``) or of two scales (``Plot.scales``) for a page: a row
+    of boxes to each group of its maps' keys (its nets, its layers), each box showing or hiding
+    the maps it names, over the plot; where it asks, the plot drawn linear and by decade behind a
+    switch, the boxes acting on both. Anything else is the plot alone."""
+    keys = list(dict.fromkeys(key for heatmap in plot.every_map() for key in heatmap.keys))
+    if not keys and not plot.scales:
+        return svg.svg(plot, standalone=False, ident=ident)
+    groups: dict[str, list[str]] = {}
+    for key in keys:
+        word, _, name = key.partition(" ")
+        groups.setdefault(word, []).append(name or word)
+    rows = "".join(
+        f'<fieldset class="layers maps"><span class="group">{escape(word)}s:</span> '
+        + "".join(
+            f'<label><input type="checkbox" class="show-map-{pick.name(f"{word} {name}")}" checked> {escape(name)}</label> '
+            for name in names
+        )
+        + "</fieldset>"
+        for word, names in groups.items()
+    )
+    rules = " ".join(
+        f".drawn:has(.show-map-{pick.name(key)}:not(:checked)) .map-{pick.name(key)} {{ display: none; }}"
+        for key in keys
+    )
+    if plot.scales:
+
+        def scaled(log: bool) -> Plot:
+            maps = [replace(heatmap, log=log) for heatmap in plot.maps]
+            return replace(plot, heatmap=replace(plot.heatmap, log=log) if plot.heatmap else None, maps=maps)
+
+        shown = layout.views(
+            f"{ident}-scale",
+            [
+                ("linear", svg.svg(scaled(False), standalone=False, ident=f"{ident}-linear")),
+                ("log", svg.svg(scaled(True), standalone=False, ident=f"{ident}-log")),
+            ],
+        )
+    else:
+        shown = svg.svg(plot, standalone=False, ident=ident)
+    return layout.drawn(f"<style>{rules}</style>" if rules else "", rows, shown)
+
+
 def _row_html(step: Step, place: str) -> str:
     """A step's (or a section's) row: its tables at the left, what it made at the right (its tabs
     where their figures stood), its wide part under both; ``place`` tells its figures and tabs from
@@ -318,7 +362,9 @@ def _row_html(step: Step, place: str) -> str:
     tables = "".join(_table_html(table, picks) for table in step.tables)
 
     def one(index: int, item: Shown) -> str:
-        if isinstance(item, (Plot, Figure)):
+        if isinstance(item, Plot):
+            return maps_html(item, f"{place}-{index}")
+        if isinstance(item, Figure):
             return svg.svg(item, standalone=False, ident=f"{place}-{index}")
         if isinstance(item, Drawing):
             return item.page

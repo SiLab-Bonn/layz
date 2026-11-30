@@ -296,7 +296,7 @@ def shared_x_axis(plots: Sequence[Plot]) -> Axis:
         for plot in plots
         for v in (*(m.at for m in plot.x_markers), *(e for b in plot.x_bands for e in (b.low, b.high)))
     ]
-    edges = [v for plot in plots if plot.heatmap for v in plot.heatmap.x]
+    edges = [v for plot in plots for heatmap in plot.every_map() for v in heatmap.x]
     return _resolved(
         first.x_label,
         shown,
@@ -325,7 +325,7 @@ def shared_y_axis(plots: Sequence[Plot]) -> Axis:
         )
     ]
     more = [v for plot in plots for v in (*(m.at for m in plot.y_markers), *(plot.y_range or ()))]
-    edges = [v for plot in plots if plot.heatmap for v in plot.heatmap.y]
+    edges = [v for plot in plots for heatmap in plot.every_map() for v in heatmap.y]
 
     def resolved(most: int) -> Axis:
         return _resolved(
@@ -464,6 +464,14 @@ def scale(label: str, values: Iterable[float | None], log: bool) -> Scale:
 
 def heatmap_scale(heatmap: Heatmap) -> Scale:
     return scale(heatmap.label, (value for row in heatmap.z for value in row), heatmap.log)
+
+
+def maps_scale(heatmaps: Sequence[Heatmap]) -> Scale:
+    """The one colour scale of a plot's maps: the first's title and spacing, over every value of
+    all of them."""
+    return scale(
+        heatmaps[0].label, (value for heatmap in heatmaps for row in heatmap.z for value in row), heatmaps[0].log
+    )
 
 
 def points_scale(points: Points) -> Scale:
