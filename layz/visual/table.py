@@ -17,10 +17,13 @@ from typing import Any
 from . import pick
 
 
-def shown(value: Any) -> str:
-    """A cell as text: a float to four significant digits, None empty, anything else as it prints."""
+def shown(value: Any, column: str = "") -> str:
+    """A cell as text: a float to four significant digits, None empty, a ``pass`` column's truth
+    ``pass`` or ``fail``, anything else as it prints."""
     if value is None:
         return ""
+    if column == "pass" and isinstance(value, bool):
+        return "pass" if value else "fail"
     if isinstance(value, float):
         return f"{value:.4g}"
     return str(value)
@@ -67,19 +70,20 @@ class Table:
     def markdown(self, hide: Collection[str] = ()) -> str:
         """The table as a Markdown pipe table, numbers to the right; without the columns ``hide``."""
 
-        def cell(value: Any) -> str:
-            return shown(value).replace("|", "\\|").replace("\n", " ")
+        def cell(value: Any, column: str) -> str:
+            return shown(value, column).replace("|", "\\|").replace("\n", " ")
 
         columns = [column for column in self.columns if column not in hide]
         head = "| " + " | ".join(columns) + " |"
         rule = "|" + "|".join("---:" if self.numeric(column) else "---" for column in columns) + "|"
-        body = ["| " + " | ".join(cell(row.get(column)) for column in columns) + " |" for row in self.rows]
+        body = ["| " + " | ".join(cell(row.get(column), column) for column in columns) + " |" for row in self.rows]
         return "\n".join([head, rule, *body])
 
     def html(self, picks: Collection[str] = (), hide: Collection[str] = ()) -> str:
-        """The table as HTML: numbers to the right, a ``pass`` cell classed by what it says. Without
-        the columns ``hide``; where ``pass`` is hidden, a row that did not pass is classed instead
-        (``fail``, or ``held`` for another verdict: waived), so its text is coloured. A row whose
+        """The table as HTML: numbers to the right, a ``pass`` cell classed by what it says (pass,
+        fail, or another verdict: waived), and its row classed too (``pass``, ``fail``, or
+        ``held``), so its text is coloured; without the columns ``hide`` (a report hides ``pass``:
+        the row's colour says it). A row whose
         ``link`` value is one of ``picks`` (what the drawing beside it marks) can be picked: under
         the pointer, clicked or reached by the Tab key, it lights its marks (``flow.visual.pick``)."""
         columns = [column for column in self.columns if column not in hide]
@@ -95,11 +99,11 @@ class Table:
                 if column == "pass" and value is not None:
                     classes.append("pass" if value is True else "fail" if value is False else "held")
                 attribute = f' class="{" ".join(classes)}"' if classes else ""
-                cells.append(f"<td{attribute}>{escape(shown(value))}</td>")
+                cells.append(f"<td{attribute}>{escape(shown(value, column))}</td>")
             marks = []
-            verdict = row.get("pass") if "pass" in hide and "pass" in self.columns else True
-            if verdict is not True and verdict is not None:
-                marks.append("fail" if verdict is False else "held")
+            verdict = row.get("pass") if "pass" in self.columns else None
+            if verdict is not None:
+                marks.append("pass" if verdict is True else "fail" if verdict is False else "held")
             key = str(row.get(self.link)) if self.link and row.get(self.link) is not None else None
             if key is not None and key in picks:
                 marks += ["pick", f"pick-{pick.name(key)}"]

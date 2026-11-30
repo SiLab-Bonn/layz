@@ -63,14 +63,19 @@ class Drawing:
     keys: tuple[str, ...] = ()
 
 
-Shown = Plot | Figure | Drawing | Code
+Shown = Plot | Figure | Drawing | Code | Table
 
 
 @dataclass
 class Step:
     """One step of a flow: its name, how it ended, its result in a few words and its seconds (the
     summary's row), its tables and what it made: ``shown`` beside the tables, ``wide`` under both
-    across the page's width (a schematic too wide for a column)."""
+    across the page's width (a schematic too wide for a column, a table too wide for its column).
+    ``across``: its tables across the page, what it made under them. ``tabs``: the kinds of its
+    figures (a figure ``<kind>`` or ``<kind>__<net>``, ``tab_kind``) shown behind tabs, in this
+    order, each with its tab's label; a tab of several nets a selector of them. ``sections``: its
+    results one kind at a time, each a step of its own (its name its heading, under the step's
+    own row; no status, not in the summary)."""
 
     name: str
     status: Status | None = None
@@ -79,9 +84,16 @@ class Step:
     tables: list[Table] = field(default_factory=list)
     shown: list[Shown] = field(default_factory=list)
     wide: list[Shown] = field(default_factory=list)
+    across: bool = False
+    tabs: dict[str, str] = field(default_factory=dict)
+    sections: list[Step] = field(default_factory=list)
 
     def any(self) -> bool:
         """Whether it has anything to show under its own heading (one that did not run has not)."""
+        return bool(self.tables or self.shown or self.wide or self.sections)
+
+    def own(self) -> bool:
+        """Whether it has a row of its own (tables or figures beside its sections)."""
         return bool(self.tables or self.shown or self.wide)
 
 
@@ -99,6 +111,52 @@ class Report:
 def slug(name: str) -> str:
     """A heading's anchor, as GitHub and pandoc make it: lower case, spaces to hyphens."""
     return re.sub(r"[^a-z0-9 -]", "", name.lower()).replace(" ", "-")
+
+
+def tab_kind(item: Shown) -> tuple[str, str]:
+    """A figure's kind and its net (the parts of its name around ``__``; no net where it has none)."""
+    name = getattr(item, "name", "")
+    kind, _, net = name.partition("__")
+    return kind, net
+
+
+def tabbed(name: str, items: list[tuple[int, Shown]], tabs: dict[str, str], draw) -> str:
+    """Figures behind tabs (no script): a radio button per kind (``tabs``' labels, in its order),
+    the first shown at first; in a kind's tab a radio button per net where it has several, each
+    showing its own figure. ``draw`` makes an item's HTML from its index and itself; ``name`` tells
+    this step's tabs from the page's others. A sheet prints the tab and net that are chosen."""
+    sid = slug(name) or "step"
+    kinds = [kind for kind in tabs if any(tab_kind(item)[0] == kind for _, item in items)]
+    alone = len(kinds) == 1  # one kind: its nets' selector alone, its tab always shown
+    rules = [f".tabs-{sid} .tab, .tabs-{sid} .tv {{ display: none; }}"]
+    buttons, panels = [], []
+    for i, kind in enumerate(kinds):
+        checked = " checked" if i == 0 else ""
+        buttons.append(
+            f'<label><input type="radio" name="tab-{sid}" class="tk-{i}"{checked}> {escape(tabs[kind])}</label> '
+        )
+        rules.append(f".tabs-{sid}:has(.tk-{i}:checked) .tab-{i} {{ display: block; }}")
+        mine = [(index, item) for index, item in items if tab_kind(item)[0] == kind]
+        if len(mine) == 1:
+            panels.append(f'<div class="tab tab-{i}">{draw(*mine[0])}</div>')
+            continue
+        nets = "".join(
+            f'<label><input type="radio" name="net-{sid}-{i}" class="pv-{j}"{" checked" if j == 0 else ""}> '
+            f"{escape(tab_kind(item)[1] or str(j + 1))}</label> "
+            for j, (_, item) in enumerate(mine)
+        )
+        shown = "".join(f'<div class="tv tv-{j}">{draw(index, item)}</div>' for j, (index, item) in enumerate(mine))
+        rules += [
+            f".tabs-{sid} .tab-{i}:has(.pv-{j}:checked) > .tv-{j} {{ display: block; }}" for j in range(len(mine))
+        ]
+        panels.append(f'<div class="tab tab-{i}"><fieldset class="nets">{nets}</fieldset>{shown}</div>')
+    if alone:
+        rules[0] = f".tabs-{sid} .tv {{ display: none; }}"
+        return f'<div class="tabs tabs-{sid}"><style>{" ".join(rules)}</style>{"".join(panels)}</div>'
+    return (
+        f'<div class="tabs tabs-{sid}"><style>{" ".join(rules)}</style>'
+        f'<fieldset class="kinds">{"".join(buttons)}</fieldset>{"".join(panels)}</div>'
+    )
 
 
 def seconds(value: float | None) -> str:
@@ -136,19 +194,27 @@ def page_css() -> str:
         "h1, h2 { border-bottom: 1px solid var(--guide); padding-bottom: .2em; } h2 { margin-top: 1.6em; }\n"
         "table { border-collapse: collapse; } th, td { border: 1px solid CanvasText; padding: .2em .5em; text-align: left; }\n"
         "th.n, td.n { text-align: right; white-space: nowrap; }\n"
-        "td.pass { color: var(--s3); } td.fail, tr.fail td { color: var(--s2); } td.held, tr.held td { color: var(--s4); }\n"
+        "td.pass, tr.pass td { color: var(--s3); } td.fail, tr.fail td { color: var(--s2); } td.held, tr.held td { color: var(--s4); }\n"
         ".summary td:nth-child(2) { white-space: nowrap; }\n"
         "pre { overflow-x: auto; margin: 0; }\n"
         # an image drawn for a white page keeps one on a dark page
         "img.paper { background: #fff; }\n"
         ".row { display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 52fr); gap: 1em 3rem; align-items: start; }\n"
         "@media (max-width: 60em) { .row { grid-template-columns: minmax(0, 1fr); } }\n"
-        ".row > :first-child { position: sticky; top: 1em; overflow-x: auto; }\n"
+        # the tables' column scrolls with the page (held in view, a column taller than the window
+        # would hide its last rows until the row's end)
+        ".row > :first-child { overflow-x: auto; }\n"
         ".row > :first-child table { width: 100%; } .row table + table { margin-top: 1em; }\n"
         ".row svg[viewBox] { display: block; }\n"
         ".row svg.plot { width: 100%; height: auto; }\n"
         ".row svg.layout { width: 100%; height: auto; }\n"
         ".row > div > * + * { margin-top: 1em; }\n"
+        # a step laid out across: its tables over the page's width, what it made under them
+        ".row.across > * { grid-column: 1 / -1; position: static; }\n"
+        ".row.across svg.layout, .row.across svg.plot { max-width: 52rem; }\n"
+        # tabs: a row of radio buttons, a tab's nets under it
+        ".tabs fieldset { border: 0; padding: 0; margin: .3em 0; } .tabs label { white-space: nowrap; margin-right: .8em; }\n"
+        ".tabs fieldset.kinds { border-bottom: 1px solid var(--guide); padding-bottom: .3em; }\n"
         # a step's wide part: under its tables and figures across both columns, fitted to the page's
         # width, or at its own size behind a scroll bar while its box is ticked
         ".row > .wide { grid-column: 1 / -1; overflow-x: auto; position: static; }\n"
@@ -173,10 +239,10 @@ def print_css() -> str:
         "body { max-width: none; padding: 0; }\n"
         # the two columns whatever width a browser first lays a sheet out at
         ".row { grid-template-columns: minmax(0, 44fr) minmax(0, 52fr); }\n"
-        ".row > :first-child { position: static; overflow: visible; }\n"
+        ".row > :first-child { overflow: visible; }\n"
         "h1, h2 { break-after: avoid; }\n"
         "table, svg, pre, img, picture { break-inside: avoid; }\n"
-        "input, .wide > label, .views fieldset { display: none; }\n"
+        "input, .wide > label, .views fieldset, .tabs fieldset { display: none; }\n"
         # a table wider than its column breaks its words there: nothing scrolls on a sheet
         "th, td, th.n, td.n { white-space: normal; overflow-wrap: anywhere; }\n"
         "pre { overflow: visible; white-space: pre-wrap; }\n"
@@ -187,11 +253,14 @@ def print_css() -> str:
 def _table_html(table: Table, picks: Collection[str] = ()) -> str:
     """A table as HTML, its numeric columns' headers to the right as their cells; its rows that
     name one of ``picks`` (what the step's drawings mark) can be picked."""
-    text = table.html(picks, hide=("pass",))  # a check's verdict is the summary's to tell: a failed row is coloured
+    text = table.html(picks, hide=("pass",))  # a check's verdict is its row's colour: green passed, red failed
     for column in table.columns:
         if table.numeric(column):
             text = text.replace(f"<th>{escape(column)}</th>", f'<th class="n">{escape(column)}</th>', 1)
-    return text
+    # a header breaks after its underscores (J_median_A_mm2), so a table keeps to its column's width
+    return re.sub(
+        r"<th([^>]*)>([^<]*)</th>", lambda m: f"<th{m.group(1)}>{m.group(2).replace('_', '_<wbr>')}</th>", text
+    )
 
 
 def _status_table(report: Report) -> str:
@@ -230,33 +299,53 @@ def html(report: Report) -> str:
     for step in report.steps:
         if not step.any():
             continue
-        picks = {key for item in (*step.shown, *step.wide) if isinstance(item, Drawing) for key in item.keys}
-        tables = "".join(_table_html(table, picks) for table in step.tables)
-
-        def drawn(items: list[Shown], start: int, picks: set[str] = picks, name: str = step.name) -> str:
-            made = []
-            for index, item in enumerate(items, start):
-                if isinstance(item, (Plot, Figure)):
-                    made.append(svg.svg(item, standalone=False, ident=f"{slug(name)}-{index}"))
-                elif isinstance(item, Drawing):
-                    made.append(item.page)
-                else:
-                    made.append(code.listing(item.text, item.language, picks))
-            return "".join(made)
-
-        right = f"<div>{drawn(step.shown, 0)}</div>" if step.shown or step.wide else ""
-        wide = (
-            f'<div class="wide"><label><input type="checkbox" class="full"> full size</label>'
-            f"{drawn(step.wide, len(step.shown))}</div>"
-            if step.wide
-            else ""
-        )
-        parts.append(
-            f'<h2 id="{slug(step.name)}">{escape(step.name)}</h2>'
-            f'<div class="row"><div>{tables}</div>{right}{wide}</div>'
-        )
+        parts.append(f'<h2 id="{slug(step.name)}">{escape(step.name)}</h2>')
+        if step.own():
+            parts.append(_row_html(step, slug(step.name)))
+        for section in step.sections:
+            if section.own():
+                place = f"{slug(step.name)}-{slug(section.name)}"
+                parts.append(f'<h3 id="{place}">{escape(section.name)}</h3>{_row_html(section, place)}')
     parts.append("</body></html>")
     return "\n".join(parts) + "\n"
+
+
+def _row_html(step: Step, place: str) -> str:
+    """A step's (or a section's) row: its tables at the left, what it made at the right (its tabs
+    where their figures stood), its wide part under both; ``place`` tells its figures and tabs from
+    the page's others."""
+    picks = {key for item in (*step.shown, *step.wide) if isinstance(item, Drawing) for key in item.keys}
+    tables = "".join(_table_html(table, picks) for table in step.tables)
+
+    def one(index: int, item: Shown) -> str:
+        if isinstance(item, (Plot, Figure)):
+            return svg.svg(item, standalone=False, ident=f"{place}-{index}")
+        if isinstance(item, Drawing):
+            return item.page
+        if isinstance(item, Table):
+            return _table_html(item, picks)
+        return code.listing(item.text, item.language, picks)
+
+    def drawn(items: list[Shown], start: int) -> str:
+        numbered = list(enumerate(items, start))
+        behind = [(index, item) for index, item in numbered if tab_kind(item)[0] in step.tabs]
+        made, placed = [], False
+        for index, item in numbered:
+            if (index, item) not in behind:
+                made.append(one(index, item))
+            elif not placed:  # the tabs where the first of their figures stood
+                made.append(tabbed(place, behind, step.tabs, one))
+                placed = True
+        return "".join(made)
+
+    right = f"<div>{drawn(step.shown, 0)}</div>" if step.shown or step.wide else ""
+    full = (
+        '<label><input type="checkbox" class="full"> full size</label>'
+        if any(isinstance(item, Drawing) for item in step.wide)
+        else ""
+    )
+    wide = f'<div class="wide">{full}{drawn(step.wide, len(step.shown))}</div>' if step.wide else ""
+    return f'<div class="row{" across" if step.across else ""}"><div>{tables}</div>{right}{wide}</div>'
 
 
 def markdown(report: Report, folder: Path, *, pdf: bool = False) -> str:
@@ -275,32 +364,48 @@ def markdown(report: Report, folder: Path, *, pdf: bool = False) -> str:
     for step in report.steps:
         if not step.any():
             continue
-        lines += [f"## {step.name}", "", '<div class="row">', "<div>", ""]
-        for table in step.tables:
-            lines += [table.markdown(hide=("pass",)), ""]
-        lines += ["</div>"]
-        if step.shown or step.wide:
-            lines += ["<div>", ""]
-            for index, item in enumerate([*step.shown, *step.wide]):
-                if isinstance(item, Code):
-                    fence = "```spice" if item.language is Language.SPICE else "```"
-                    lines += [fence, item.text.rstrip("\n"), "```", ""]
-                    continue
-                stem = f"{slug(step.name)}-{item.name}" if not isinstance(item, Drawing) else item.name
-                if isinstance(item, Drawing):
-                    (folder / f"{stem}.svg").write_text(item.file)
-                    about = item.about
-                else:
-                    (folder / f"{stem}.svg").write_text(svg.svg(item, ident=f"{slug(step.name)}-{index}"))
-                    if pdf:
-                        from . import mpl  # print's renderer, loaded where a PDF is asked for
-
-                        mpl.render(item, folder / stem)
-                    about = item.title or item.name
-                lines += [f"![{about}]({stem}.svg)", ""]
-            lines += ["</div>"]
-        lines += ["</div>", ""]
+        lines += [f"## {step.name}", ""]
+        if step.own():
+            lines += _row_markdown(step, slug(step.name), folder, pdf)
+        for section in step.sections:
+            if section.own():
+                lines += [f"### {section.name}", ""]
+                lines += _row_markdown(section, f"{slug(step.name)}-{slug(section.name)}", folder, pdf)
     return "\n".join(lines)
+
+
+def _row_markdown(step: Step, place: str, folder: Path, pdf: bool) -> list[str]:
+    """A step's (or a section's) row as Markdown: its tables, then what it made, its figures written
+    into ``folder`` under ``place`` (a plot as PDF beside it where ``pdf``)."""
+    lines = ['<div class="row">', "<div>", ""]
+    for table in step.tables:
+        lines += [table.markdown(hide=("pass",)), ""]
+    lines += ["</div>"]
+    if step.shown or step.wide:
+        lines += ["<div>", ""]
+        for index, item in enumerate([*step.shown, *step.wide]):
+            if isinstance(item, Code):
+                fence = "```spice" if item.language is Language.SPICE else "```"
+                lines += [fence, item.text.rstrip("\n"), "```", ""]
+                continue
+            if isinstance(item, Table):  # a table too wide for the tables' column
+                lines += [item.markdown(hide=("pass",)), ""]
+                continue
+            stem = f"{place}-{item.name}" if not isinstance(item, Drawing) else item.name
+            if isinstance(item, Drawing):
+                (folder / f"{stem}.svg").write_text(item.file)
+                about = item.about
+            else:
+                (folder / f"{stem}.svg").write_text(svg.svg(item, ident=f"{place}-{index}"))
+                if pdf:
+                    from . import mpl  # print's renderer, loaded where a PDF is asked for
+
+                    mpl.render(item, folder / stem)
+                about = item.title or item.name
+            lines += [f"![{about}]({stem}.svg)", ""]
+        lines += ["</div>"]
+    lines += ["</div>", ""]
+    return lines
 
 
 def write(report: Report, folder: Path, stem: str = "report", *, pdf: bool = False) -> tuple[Path, Path]:

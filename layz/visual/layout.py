@@ -219,6 +219,9 @@ def css(keys: Sequence[str]) -> str:
         ".views .view { display: none; } .views fieldset { border: 0; padding: 0; margin: .3em 0; }",
         ".layers { border: 0; padding: 0; margin: .3em 0; } .layers label { white-space: nowrap; margin-right: .6em; }",
         ".layers svg { vertical-align: -2px; }",
+        # a drawing's own boxes (``toggles``): its pin labels, a check's marks on it
+        ".drawn:has(.show-pins:not(:checked)) .layout .pin { display: none; }",
+        ".drawn:has(.show-marks:not(:checked)) .layout .mark { display: none; }",
     ]
     for key in keys:
         style, name = palette.layer(key), palette.css_name(key)
@@ -481,11 +484,32 @@ def views(name: str, drawings: Sequence[tuple[str, str]]) -> str:
 SIDES = (-35, 55, 145, 235)  # the sides a report's solids are seen from
 MOST_CORNERS = 8_000  # a layout's corners up to which a report draws its solids (each side draws every wall)
 MOST_MARKS = 200  # a check's marks drawn on a layout
+MOST_PINS_SHOWN = 24  # a layout's pin labels shown at first (more: hidden until their box is ticked)
 
 
 def shown_keys(geometry: Geometry) -> list[str]:
     """The layout's layers its legend lists: those its palette shows."""
     return [key for key in geometry.ordered() if palette.layer(key).visible]
+
+
+def toggles(geometry: Geometry, *, marks: bool = False) -> str:
+    """A drawing's own boxes: one that shows its pin labels (ticked at first up to
+    ``MOST_PINS_SHOWN`` of them), where it has any, and one that shows a check's marks on it (its
+    annotations). They act on the drawing they stand in (``drawn``) and print as they are set."""
+    boxes = []
+    if geometry.labels:
+        ticked = " checked" if len(geometry.labels) <= MOST_PINS_SHOWN else ""
+        boxes.append(
+            f'<label><input type="checkbox" class="show-pins"{ticked}> pin labels ({len(geometry.labels)})</label> '
+        )
+    if marks:
+        boxes.append('<label><input type="checkbox" class="show-marks" checked> annotations</label> ')
+    return f'<fieldset class="layers toggles">{"".join(boxes)}</fieldset>' if boxes else ""
+
+
+def drawn(*parts: str) -> str:
+    """A drawing's parts in the box its own boxes act on (``toggles``)."""
+    return f'<div class="drawn">{"".join(parts)}</div>'
 
 
 def overview(
@@ -501,13 +525,13 @@ def overview(
     (``name`` tells it from the page's others): from above, then as solids seen from ``sides``
     where ``heights`` are given and it has at most ``most`` corners (None: any; ``stretch`` as
     ``solid`` takes it); for Markdown, the view from above."""
-    drawn = [("top", top(geometry, standalone=False))]
+    made = [("top", top(geometry, standalone=False))]
     if heights and (most is None or geometry.points() <= most):
-        drawn += [
+        made += [
             (f"{side:g}°", solid(geometry, heights, azimuth=side, stretch=stretch, standalone=False)) for side in sides
         ]
-    shown = views(name, drawn) if len(drawn) > 1 else drawn[0][1]
-    return legend(shown_keys(geometry)) + shown, top(geometry)
+    shown = views(name, made) if len(made) > 1 else made[0][1]
+    return drawn(toggles(geometry), legend(shown_keys(geometry)), shown), top(geometry)
 
 
 @dataclass
@@ -568,7 +592,13 @@ def finding_marks(
 
 
 def marked(geometry: Geometry, marks: Sequence[Mark]) -> tuple[str, str, tuple[str, ...]]:
-    """A layout from above, faded, with a check's marks on it: for a page, for Markdown, and the
-    keys the marks carry (what the step's tables' rows can pick)."""
+    """A layout from above, faded, with a check's marks on it: for a page (with its own boxes, pin
+    labels and the marks, and its layers' legend, as ``overview``'s), for Markdown, and the keys
+    the marks carry (what the step's tables' rows can pick)."""
     keys = tuple(dict.fromkeys(key for mark in marks for key in (mark.keys or (mark.rule,))))
-    return top(geometry, marks=marks, faded=True, standalone=False), top(geometry, marks=marks, faded=True), keys
+    page = drawn(
+        toggles(geometry, marks=True),
+        legend(shown_keys(geometry)),
+        top(geometry, marks=marks, faded=True, standalone=False),
+    )
+    return page, top(geometry, marks=marks, faded=True), keys
