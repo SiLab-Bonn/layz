@@ -19,6 +19,8 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+import numpy as np
+
 
 @dataclass(frozen=True)
 class Marker:
@@ -267,3 +269,35 @@ def rounded(value: float) -> float:
     precision a figure shows them."""
     value = float(value)
     return float(f"{value:.6g}") if math.isfinite(value) else value
+
+
+def rounded_plot(
+    name: str, title: str, x_label: str, y_label: str, x, series: Mapping[str, Any], **options: Any
+) -> Plot:
+    """A figure's spec, its x values and every series to six significant digits (``rounded``); the
+    other fields as ``Plot`` takes them."""
+    return Plot(
+        name=name,
+        title=title,
+        x_label=x_label,
+        y_label=y_label,
+        x=[rounded(value) for value in x],
+        series={label: [rounded(value) for value in ys] for label, ys in series.items()},
+        **options,
+    )
+
+
+def true_runs(mask) -> list[tuple[int, int]]:
+    """The first and the last index of each run of True in ``mask``, in order (a band's span)."""
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], np.asarray(mask, dtype=np.int8), [0]))))
+    return [(int(start), int(stop) - 1) for start, stop in zip(edges[::2], edges[1::2], strict=True)]
+
+
+def floats(array) -> list[float]:
+    """An array as a spec's list of floats."""
+    return [float(value) for value in array]
+
+
+def finite_markers(points: Mapping[str, float]) -> list[Marker]:
+    """A labelled marker at each finite value of ``points`` (label -> value)."""
+    return [Marker(value, label) for label, value in points.items() if math.isfinite(value)]
