@@ -15,8 +15,8 @@ from layz.table import table
 
 
 def dc_drop(run: Path, *, out: Path | None) -> list[dict]:
-    """Per supply net: VRM voltage, the current its sinks draw, lowest pin voltage, drop, and the
-    rise of its return."""
+    """Per supply net: its source's voltage, the current its loads draw, lowest pin voltage, drop,
+    and the rise of its return."""
     ports = plots._rows(run / "ports.csv")
     vrms = json.loads((run / "vrms.json").read_text())
     nets = set(json.loads((run / "summary.json").read_text())["nets"])
@@ -29,7 +29,7 @@ def dc_drop(run: Path, *, out: Path | None) -> list[dict]:
         drop, rise = v["voltage"] - min(sup), (max(ret) if ret else 0.0)
         pins = set(v["power_pins"])
         current = sum(abs(float(p["current_A"])) for p in ports if p["net"] == v["power_net"] and p["pin"] not in pins)
-        rows.append({"net": v["power_net"], "vrm_V": v["voltage"], "current_A": current, "min_pin_V": min(sup), "drop_mV": drop * 1e3, "return": v["ref_net"], "return_rise_mV": rise * 1e3})
+        rows.append({"net": v["power_net"], "source_V": v["voltage"], "current_A": current, "min_pin_V": min(sup), "drop_mV": drop * 1e3, "return": v["ref_net"], "return_rise_mV": rise * 1e3})
     return table(f"DC drop ({run.name})", rows, out)
 
 
@@ -79,8 +79,8 @@ def connectivity(hyp: Path, *, tolerance_m: float, nets: list[str] | None, out: 
 
 
 def dc_table(supply: Path, ret: Path | None, *, out: Path | None) -> list[dict]:
-    """Per net of a DC run, as in a design review: resistance from the VRM to the net's sink pins
-    (min, max; HyperLynx's resistance matrix), voltage drop over those pins (min, max: the VRM
+    """Per net of a DC run, as in a design review: resistance from the source to the net's load pins
+    (min, max; HyperLynx's resistance matrix), voltage drop over those pins (min, max: the source
     voltage less the pin's on a supply net, the rise on a return net), and current density (the
     median of the net's copper, and its maximum). Supply nets and nets without a return come from
     ``supply``, return nets' current density from ``ret`` (the return run)."""
@@ -92,7 +92,8 @@ def dc_table(supply: Path, ret: Path | None, *, out: Path | None) -> list[dict]:
     vrm_pins = {p for v in vrms for p in v["power_pins"] + v["ref_pins"]}
     res = plots._rows(supply / "resistance.csv") if (supply / "resistance.csv").exists() else []
     pin_net = {p["pin"]: p["net"] for p in ports} | {p: v["power_net"] for v in vrms for p in v["power_pins"]} | {p: v["ref_net"] for v in vrms for p in v["ref_pins"]}
-    res = [dict(x, net=pin_net.get(x["sink"], x["net"])) for x in res if pin_net.get(x["source"]) == pin_net.get(x["sink"])]  # same-net pairs
+    res = [dict(x, load=x.get("load", x.get("sink"))) for x in res]  # "sink": runs before the rename
+    res = [dict(x, net=pin_net.get(x["load"], x["net"])) for x in res if pin_net.get(x["source"]) == pin_net.get(x["load"])]  # same-net pairs
     dens = net_density(supply, solved)
     if ret is not None:
         dens.update({n: j for n, j in net_density(ret, refs).items() if n in refs})
@@ -103,7 +104,7 @@ def dc_table(supply: Path, ret: Path | None, *, out: Path | None) -> list[dict]:
         drop = (volts[net] - v) if net in volts else v  # a return: its rise
         r = np.array([float(x["resistance_ohm"]) for x in res if x["net"] == net])
         j = dens.get(net, np.array([]))
-        rows.append({"net": net, "kind": "return" if net in refs else "supply", "sinks": len(pins), "current_A": float(sum(abs(float(p["current_A"])) for p in pins)), "R_min_mohm": float(r.min()) * 1e3 if r.size else np.nan, "R_max_mohm": float(r.max()) * 1e3 if r.size else np.nan, "drop_min_V": float(drop.min()) if drop.size else np.nan, "drop_max_V": float(drop.max()) if drop.size else np.nan, "J_median_A_mm2": float(np.median(j)) / 1e6 if j.size else np.nan, "J_max_A_mm2": float(j.max()) / 1e6 if j.size else np.nan})
+        rows.append({"net": net, "kind": "return" if net in refs else "supply", "loads": len(pins), "current_A": float(sum(abs(float(p["current_A"])) for p in pins)), "R_min_mohm": float(r.min()) * 1e3 if r.size else np.nan, "R_max_mohm": float(r.max()) * 1e3 if r.size else np.nan, "drop_min_V": float(drop.min()) if drop.size else np.nan, "drop_max_V": float(drop.max()) if drop.size else np.nan, "J_median_A_mm2": float(np.median(j)) / 1e6 if j.size else np.nan, "J_max_A_mm2": float(j.max()) / 1e6 if j.size else np.nan})
     return table(f"DC per net ({supply.name}{' + ' + ret.name if ret is not None else ''})", rows, out)
 
 
@@ -163,9 +164,54 @@ def pins(runs: list[Path], *, out: Path | None) -> list[dict]:
 
 
 def resistance(run: Path, *, out: Path | None) -> list[dict]:
-    """HyperLynx's resistance from each VRM pin to each sink pin of its net (mohm)."""
-    rows = [{"net": x["net"], "source": x["source"], "sink": x["sink"], "R_mohm": float(x["resistance_ohm"]) * 1e3} for x in plots._rows(run / "resistance.csv")] if (run / "resistance.csv").exists() else []
-    return table(f"Resistance VRM -> sink ({run.name})", rows, out, quiet=True)
+    """HyperLynx's resistance from each source pin to each load pin of its net (mohm)."""
+    rows = [{"net": x["net"], "source": x["source"], "load": x.get("load", x.get("sink")), "R_mohm": float(x["resistance_ohm"]) * 1e3} for x in plots._rows(run / "resistance.csv")] if (run / "resistance.csv").exists() else []
+    return table(f"Resistance source -> load ({run.name})", rows, out, quiet=True)
+
+
+def dc_config(supply: Path, *, out: Path | None) -> list[dict]:
+    """What a DC run was set up with, a row per source and per load (the flow's, as the runner set
+    them in HyperLynx): its net and return net, voltage or current, the pins, and the source's R
+    (ohm) and L or the load's resistance (ohm) across each pin."""
+    rows = []
+    for s in json.loads((supply / "sources.json").read_text()):
+        rows.append({"kind": "source", "name": s["name"], "net": s["net"], "pins": " ".join(s["pins"]), "voltage_V": s["voltage"], "current_A": np.nan, "ref_net": s["ref_net"], "ref_pins": " ".join(s["ref_pins"]), "model": s["model"], "R_ohm": s["resistance"], "L_nH": s["inductance"] * 1e9})
+    for ld in json.loads((supply / "loads.json").read_text()):
+        amps = sorted(set(ld["currents"].values()))
+        rows.append({"kind": "load", "name": ld["name"], "net": ld["net"], "pins": " ".join(ld["currents"]), "voltage_V": np.nan, "current_A": sum(ld["currents"].values()), "ref_net": ld["ref_net"], "ref_pins": ld["ref_pin"] or "", "model": "DC sink, " + ("/".join(f"{a:.4g}" for a in amps)) + " A per pin", "R_ohm": ld["resistance"], "L_nH": np.nan})
+    summary = json.loads((supply / "summary.json").read_text())
+    c = summary["constraint"]
+    return table(f"DC setup ({supply.name}): drop and resistances of {', '.join(summary['nets'])}{' with their returns' if summary['include_ref'] else ''}; limits {c['max_voltage_drop']:g} %, {c['max_current_density'] / 1e6:g} A/mm², {c['max_via_current']:g} A per via", rows, out)
+
+
+def worst_pins(runs: list[Path], *, count: int, out: Path | None) -> list[dict]:
+    """The ``count`` load pins furthest from their source's voltage, worst first: on a supply net
+    the drop below it, on a return net the rise above 0 V (DC runs: the supply run, the return
+    run)."""
+    rows = []
+    for run in runs:
+        sup, ref = plots._sides(run)
+        src = {p for v in json.loads((run / "vrms.json").read_text()) for p in v["power_pins"] + v["ref_pins"]}
+        for p in plots._rows(run / "ports.csv"):
+            if p["pin"] in src or not float(p["current_A"]):
+                continue
+            v = float(p["voltage_V"])
+            off = (sup[p["net"]] - v) if p["net"] in sup else v if p["net"] in ref else None
+            if off is not None:
+                rows.append({"side": run.name, "pin": p["pin"], "net": p["net"], "current_A": float(p["current_A"]), "voltage_V": v, "off_mV": off * 1e3})
+    rows = sorted(rows, key=lambda r: -abs(r["off_mV"]))[:count]
+    return table(f"Pin voltages: the {count} furthest from their source's ({', '.join(r.name for r in runs)})", rows, out)
+
+
+def worst_vias(runs: list[Path], *, max_current: float, count: int, out: Path | None) -> list[dict]:
+    """The ``count`` vias carrying the most current, highest first, against ``max_current`` (A)."""
+    rows = []
+    for run in runs:
+        for c in plots._rows(run / "vias.csv"):
+            if c["x1"]:
+                rows.append({"side": run.name, "net": c["net"], "layers": f"{c['layer1']}-{c['layer2']}", "x_mm": float(c["x1"]) * 1e3, "y_mm": float(c["y1"]) * 1e3, "current_A": abs(float(c["current_A"])), "drop_mV": abs(float(c["drop_V"])) * 1e3, "pass": abs(float(c["current_A"])) <= max_current})
+    rows = sorted(rows, key=lambda r: -r["current_A"])[:count]
+    return table(f"Via currents: the {count} highest, against {max_current:g} A ({', '.join(r.name for r in runs)})", rows, out)
 
 
 def _at(run: Path, at: str | list[str] | None) -> list[dict]:

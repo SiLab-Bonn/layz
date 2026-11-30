@@ -14,7 +14,7 @@ would stop until every net there has a net label on its pin layer (the GDS's lab
 today), and `lvs` checks no net until then. Once they are, `board` takes the GDS as its source.
 
 Each target names its inputs and limits itself, runs, checks and plots into its folder in
-`results/ivtx_rdl/`:
+`results/` beside flow.py:
 
 | Target | What | Checks |
 | --- | --- | --- |

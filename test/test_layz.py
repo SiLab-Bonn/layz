@@ -13,7 +13,7 @@ from layz.gds2hyp import convert as gds2hyp
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "test"
-RDL = "uni-bonn-rdl"  # a process by name: tech/uni-bonn-rdl/stack.toml
+RDL = TESTS / "rdl_stack.toml"  # the RDL's stack (designs/ivtx_rdl/flow.py holds its own)
 
 from layz import kicad as _kicad
 
@@ -532,12 +532,12 @@ def test_flow_targets(tmp_path, capsys, monkeypatch):
     assert targets.furthest(flow) == "second"  # what --view shows without --step: the last step that completed
     import json
 
-    run = json.loads((tmp_path / "results" / tmp_path.name / "run.json").read_text())
+    run = json.loads((tmp_path / "results" / "run.json").read_text())
     assert [t["status"] for t in run["targets"]] == ["ok", "ok", "failed", "pending"] and run["targets"][2]["error"] == "broken"
-    page = (tmp_path / "results" / tmp_path.name / "report.html").read_text()  # the run's report, written at its end
+    page = (tmp_path / "results" / "report.html").read_text()  # the run's report, written at its end
     assert '<a href="#first">First</a>' in page and all(f"<tr><td>{name}</td>" in page for name in ("Second", "Third", "Fourth")) and '<td class="fail">failed</td><td>broken</td>' in page and '<td class="held">not run</td>' in page
     assert re.findall(r'<h2 id="([^"]+)">', page) == ["first"]  # the first step's inputs; a step that wrote no table and no figure has no section
-    assert (tmp_path / "results" / tmp_path.name / "report.md").read_text().startswith(f"# {tmp_path.name}\n")
+    assert (tmp_path / "results" / "report.md").read_text().startswith(f"# {tmp_path.name}\n")
     with pytest.raises(TypeError):
         targets.target(lambda x: None)
 

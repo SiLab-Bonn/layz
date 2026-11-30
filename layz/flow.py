@@ -39,15 +39,15 @@ against limits (a table, printed and written as CSV), ``plots`` plots them as fi
     @target
     def setup():
         \"\"\"The inputs.\"\"\"
-        results = Path(__file__).resolve().parents[2] / "results" / "my_board"
+        results = Path(__file__).resolve().parent / "results"
         ...
-        return {"results": results, "layout": layout, "stack": "uni-bonn-rdl", "schematic": sch}
+        return {"results": results, "layout": layout, "stack": stack, "schematic": sch}
 
     @target
     def dc():
         \"\"\"DC drop of the 3 V rails.\"\"\"
-        results = Path(__file__).resolve().parents[2] / "results" / "my_board"
-        run.dc(results / "board" / "my_board.hyp", results / "dc", nets=["/3V_1", "/3V_2"], ...)
+        results = Path(__file__).resolve().parent / "results"
+        run.dc(results / "board" / "my_board.hyp", results / "dc", sources={...}, loads={...}, ...)
 
 The targets run in file order; the run stops at the first that fails. A target that can't run
 with the inputs it has raises ``Skip(why)``: noted as skipped, and the run goes on.
@@ -205,8 +205,8 @@ def furthest(flow: Path) -> str:
 
 
 def default_results(flow: Path | None) -> Path:
-    """Where a run goes when its setup returns no results folder: results/<the flow's folder> here."""
-    return Path("results") / (flow.resolve().parent.name if flow is not None else "flow")
+    """Where a run goes when its setup returns no results folder: results/ beside the flow file."""
+    return flow.resolve().parent / "results" if flow is not None else Path("results")
 
 
 def results_of(found: dict[str, Callable[[], dict | None]], flow: Path) -> Path:

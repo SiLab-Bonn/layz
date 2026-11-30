@@ -3,7 +3,8 @@
 A GDS carries only 2-D shapes; heights, thicknesses and permittivities come from a **stack
 file**, one per process. It lists the layers top to bottom; z positions are derived from the
 order. `layz.lvs`, `layz.gds2hyp`, `layz.pex` and `layz.gds2pcb` all read the same file; a flow
-gives it by name (`stack="uni-bonn-rdl"`) or as a path.
+gives it by name (`stack="multicb/4L-01"`), as a path (TOML or JSON), or as a dict of the same
+content (the RDL's flow.py writes its own).
 
 ```toml
 name = "Uni Bonn RDL"

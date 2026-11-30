@@ -6,8 +6,9 @@
 # The steps run in this file's order. setup copies the inputs and says where the run goes; each
 # step after it names everything it uses itself (its paths, pins, models, every setting:
 # layz.drc.run, layz.lvs.run, layz.hyperlynx.run document them), runs, checks the results against
-# its limits and plots them, in this clone's results/ivtx_rdl/<step>/.
+# its limits and plots them, in results/<step>/ beside this file.
 
+import json
 import shutil
 from pathlib import Path
 
@@ -23,13 +24,13 @@ from layz.lvs import run as lvs_run
 
 @target
 def setup():
-    """The inputs: Andreas' latest layout and schematic (copied from /users/aulm/ivtx/RDL), the RDL's
-    stack, his HyperLynx project and models next to the board HyperLynx simulates; HyperLynx's
+    """The inputs: Andreas' latest layout and schematic (copied from /users/aulm/ivtx/RDL/files), the RDL's
+    stack (here), his HyperLynx project and models next to the board HyperLynx simulates; HyperLynx's
     writable overlay."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"  # this clone's results, from wherever it runs
+    results = Path(__file__).resolve().parent / "results"  # beside this file, a folder per step
 
     # Andreas' latest layout and schematic, copied in from his folder on every run
-    andreas = Path("/users/aulm/ivtx/RDL")
+    andreas = Path("/users/aulm/ivtx/RDL/files")
     inputs = results / "setup" / "inputs"
     inputs.mkdir(parents=True, exist_ok=True)
     layout = Path(shutil.copy2(andreas / "obelix1_ivtx_ladder_v2.gds", inputs))
@@ -43,16 +44,42 @@ def setup():
     for suffix in (".bud", ".bbd", ".pjh"):
         shutil.copy2(project / f"obelix1_ivtx_ladder_with_nets_v3.1{suffix}", board_folder)
     shutil.copy2("/users/aulm/iVTX_transmisstion_line/fast_drv.sp", board_folder / "fast_drv.sp")
-    shutil.copy2("/users/aulm/iVTX_transmisstion_line/fast_rcv.sp.txt", board_folder / "fast_rcv.sp")
+    shutil.copy2("/users/aulm/HyperLynx/simulations/Sim_models(drivers)/fast_rcv_50.sp", board_folder / "fast_rcv_50.sp")  # 50 ohm
     hyperlynx.prepare()
 
-    return {"results": results, "layout": layout, "stack": "uni-bonn-rdl", "schematic": schematic}  # the stack: tech/uni-bonn-rdl/stack.toml
+    # the RDL's stack, top to bottom (asiclab tech/uni-bonn-rdl, polyimide 6 um): TopPad 8/0 on
+    # the P3 openings, M3 6/0, M2 3/0 (aluminium), the chip's pads 68/0; vias 7/0 (TopPad-M3), 4/0
+    # (V2, M3-M2), 2/0 (V1, M2 onto the chip pads). M1 (1/0) isn't drawn: P1 and the M1 level make
+    # the 7 um between M2 and the pads. To confirm: polyimide er 3.3, TopPad's 0.5 um. Written to
+    # setup/stack.json for the steps after this one
+    stack = {
+        "name": "Uni Bonn RDL, M2 + M3 (obelix1)",
+        "outline": "70/0",
+        "halo_um": 200,
+        "layer": [
+            {"name": "TopPad", "type": "copper", "material": "Aluminium", "thickness_um": 0.5, "gds": "8/0", "pads": True, "zones": False},
+            {"name": "P3", "type": "dielectric", "thickness_um": 5.0, "er": 3.3, "material": "Polyimide"},
+            {"name": "M3", "type": "copper", "material": "Aluminium", "thickness_um": 6.0, "gds": "6/0"},
+            {"name": "P2+P2.5", "type": "dielectric", "thickness_um": 12.0, "er": 3.3, "material": "Polyimide"},
+            {"name": "M2", "type": "copper", "material": "Aluminium", "thickness_um": 6.0, "gds": "3/0"},
+            {"name": "P1+M1", "type": "dielectric", "thickness_um": 7.0, "er": 3.3, "material": "Polyimide"},
+            {"name": "ChipPad", "type": "copper", "material": "Aluminium", "thickness_um": 1.0, "gds": "68/0", "pads": True},
+        ],
+        "via": [
+            {"gds": "7/0", "top": "TopPad", "bottom": "M3"},
+            {"gds": "4/0", "top": "M3", "bottom": "M2"},
+            {"gds": "2/0", "top": "M2", "bottom": "ChipPad"},
+        ],
+    }
+    (results / "setup" / "stack.json").write_text(json.dumps(stack, indent=1))
+
+    return {"results": results, "layout": layout, "stack": results / "setup" / "stack.json", "schematic": schematic}
 
 
 @target
 def drc():
     """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/uni-bonn-rdl)."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"
+    results = Path(__file__).resolve().parent / "results"
     layout = results / "setup" / "inputs" / "obelix1_ivtx_ladder_v2.gds"
     checked = drc_run.drc(layout, results / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
     drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
@@ -62,9 +89,9 @@ def drc():
 def lvs():
     """The layout's nets, named by its labels on the pin layers (6/1, 3/1, 8/1, 68/1), against
     the schematic."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"
+    results = Path(__file__).resolve().parent / "results"
     inputs = results / "setup" / "inputs"
-    checked = lvs_run.lvs(inputs / "obelix1_ivtx_ladder_v2.gds", results / "lvs", stack="uni-bonn-rdl", schematic=inputs / "obelix1_ivtx_ladder_v2.kicad_sch")
+    checked = lvs_run.lvs(inputs / "obelix1_ivtx_ladder_v2.gds", results / "lvs", stack=results / "setup" / "stack.json", schematic=inputs / "obelix1_ivtx_ladder_v2.kicad_sch")
     lvs_analysis.findings(checked, out=checked / "summary.csv")
 
 
@@ -73,12 +100,12 @@ def board():
     """The board for HyperLynx, its signal nets (40 um wide) as traces: BoardSim simulates
     pours as no line; supplies stay pours. Then what HyperLynx sees in it (stackup, nets and
     lengths, VRMs, modelled pins), and the pins their net's copper doesn't reach."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"
+    results = Path(__file__).resolve().parent / "results"
     # the source: Andreas' KiCad export (in his HyperLynx project), until the GDS has a net label
     # on every net (its labels are on 80/7, the notes layer, today; then: the GDS itself)
     source = Path("/users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3.1/obelix1_ivtx_ladder_with_nets_v3.1.hyp")
     board = results / "board" / "obelix1_ivtx_ladder_with_nets_v3.1.hyp"  # the name his project goes with
-    gds2hyp.hyp(source, board, stack="uni-bonn-rdl", refill=False, traces="auto", trace_max_width=0.08)
+    gds2hyp.hyp(source, board, stack=results / "setup" / "stack.json", refill=False, traces="auto", trace_max_width=0.08)
 
     # what HyperLynx sees in it: stackup, nets with their lengths, VRMs, modelled pins
     # (info/info.json); pins their net's copper doesn't reach (more than 25 um away), and copper
@@ -90,41 +117,69 @@ def board():
 
 @target
 def power_integrity():
-    """DC of the four chips' 3 V rails at 3 A each and their returns: per net the resistance to
-    each pin, drop, current density; pin voltages, via currents; the voltage-drop and
-    current-density maps. (PSUB and PWell: their VRMs have no reference
-    pin, and HyperLynx wants one shared with every chip they feed; how to set that up is open.)"""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"
+    """DC drop and resistances of the four chips' 3 V rails and their returns: the sources at the
+    connector (VTX2), each chip a load of 3 A; per net the resistance to each pin, drop, current
+    density; pin voltages, via currents; the voltage-drop and current-density maps. (PSUB and
+    PWell: not yet; their sources have no reference pin.)"""
+    results = Path(__file__).resolve().parent / "results"
     board = results / "board" / "obelix1_ivtx_ladder_with_nets_v3.1.hyp"
     out = results / "power_integrity"
 
-    # the four 3 V rails, one per chip, at 3 A each, with their returns; HyperLynx's report flags
-    # more than 5 % drop, 1.5e7 A/m^2 and 1 A per via
-    supply = run.dc(board, out / "supply", license="HyperLynx SI/PI", nets=["/3V_1", "/3V_2", "/3V_3", "/3V_4"], include_ref=True, vrms={}, sinks={}, vrm_references={}, sink_currents={"/3V_1": 3.0, "/3V_2": 3.0, "/3V_3": 3.0, "/3V_4": 3.0}, max_voltage_drop=5.0, max_current_density=1.5e7, max_via_current=1.0, return_from=None, return_vrm_type="simple", return_sink_resistance=1e6)
+    # sources: the connector's pins VTX2.1, 3, 5, 7 (3 V), each with its return pin VTX2.2, 4, 6, 8
+    # (simple model: 0 ohm, 2 nH). Loads: each chip draws 3 A, 0.1875 A on each of its 16 supply
+    # pins (1 Mohm across each), returned through its pins on its GND net (pin 44 its reference).
+    # Solved with the returns; HyperLynx's report flags more than 5 % drop, 1.5e7 A/m^2 and 1 A
+    # per via
+    supply = run.dc(
+        board,
+        out / "supply",
+        license="HyperLynx SI/PI",
+        sources={
+            "VTX2_3V_1": {"voltage": 3.0, "net": "/3V_1", "pins": ["VTX2.1"], "ref_net": "/GND1", "ref_pins": ["VTX2.2"], "model": "simple", "resistance": 0.0, "inductance": 2e-9},
+            "VTX2_3V_2": {"voltage": 3.0, "net": "/3V_2", "pins": ["VTX2.3"], "ref_net": "/GND2", "ref_pins": ["VTX2.4"], "model": "simple", "resistance": 0.0, "inductance": 2e-9},
+            "VTX2_3V_3": {"voltage": 3.0, "net": "/3V_3", "pins": ["VTX2.5"], "ref_net": "/GND3", "ref_pins": ["VTX2.6"], "model": "simple", "resistance": 0.0, "inductance": 2e-9},
+            "VTX2_3V_4": {"voltage": 3.0, "net": "/3V_4", "pins": ["VTX2.7"], "ref_net": "/GND4", "ref_pins": ["VTX2.8"], "model": "simple", "resistance": 0.0, "inductance": 2e-9},
+        },
+        loads={
+            "V1": {"net": "/3V_1", "currents": {"V1.1": 0.1875, "V1.4": 0.1875, "V1.7": 0.1875, "V1.10": 0.1875, "V1.13": 0.1875, "V1.18": 0.1875, "V1.21": 0.1875, "V1.24": 0.1875, "V1.27": 0.1875, "V1.30": 0.1875, "V1.31": 0.1875, "V1.34": 0.1875, "V1.37": 0.1875, "V1.40": 0.1875, "V1.43": 0.1875, "V1.46": 0.1875}, "resistance": 1e6, "ref_net": "/GND1", "ref_pin": "V1.44"},
+            "V2": {"net": "/3V_2", "currents": {"V2.1": 0.1875, "V2.4": 0.1875, "V2.7": 0.1875, "V2.10": 0.1875, "V2.13": 0.1875, "V2.18": 0.1875, "V2.21": 0.1875, "V2.24": 0.1875, "V2.27": 0.1875, "V2.30": 0.1875, "V2.31": 0.1875, "V2.34": 0.1875, "V2.37": 0.1875, "V2.40": 0.1875, "V2.43": 0.1875, "V2.46": 0.1875}, "resistance": 1e6, "ref_net": "/GND2", "ref_pin": "V2.44"},
+            "V3": {"net": "/3V_3", "currents": {"V3.1": 0.1875, "V3.4": 0.1875, "V3.7": 0.1875, "V3.10": 0.1875, "V3.13": 0.1875, "V3.18": 0.1875, "V3.21": 0.1875, "V3.24": 0.1875, "V3.27": 0.1875, "V3.30": 0.1875, "V3.31": 0.1875, "V3.34": 0.1875, "V3.37": 0.1875, "V3.40": 0.1875, "V3.43": 0.1875, "V3.46": 0.1875}, "resistance": 1e6, "ref_net": "/GND3", "ref_pin": "V3.44"},
+            "V4": {"net": "/3V_4", "currents": {"V4.1": 0.1875, "V4.4": 0.1875, "V4.7": 0.1875, "V4.10": 0.1875, "V4.13": 0.1875, "V4.18": 0.1875, "V4.21": 0.1875, "V4.24": 0.1875, "V4.27": 0.1875, "V4.30": 0.1875, "V4.31": 0.1875, "V4.34": 0.1875, "V4.37": 0.1875, "V4.40": 0.1875, "V4.43": 0.1875, "V4.46": 0.1875}, "resistance": 1e6, "ref_net": "/GND4", "ref_pin": "V4.44"},
+        },
+        include_ref=True,
+        max_voltage_drop=5.0,
+        max_current_density=1.5e7,
+        max_via_current=1.0,
+    )
 
     # HyperLynx maps the loss of supply nets only: the returns, re-solved as the supply with the
-    # currents the first run measured as sinks (1 Mohm across each), give theirs
-    ret = run.dc(board, out / "return", license="HyperLynx SI/PI", nets=["/3V_1", "/3V_2", "/3V_3", "/3V_4"], include_ref=True, vrms={}, sinks={}, vrm_references={}, sink_currents={}, max_voltage_drop=5.0, max_current_density=1.5e7, max_via_current=1.0, return_from=supply / "ports.csv", return_vrm_type="simple", return_sink_resistance=1e6)
+    # currents the supply run measured as loads, give theirs
+    ret = run.dc_return(supply, out / "return")
 
-    # per rail: the current its sinks draw, drop and return rise; per net: resistance VRM -> sink
-    # pins, drop over them, current density (median, max)
+    # the setup (sources and loads); per rail the current its loads draw, drop and return rise; per
+    # net the resistance source -> load pins, drop over them, current density (median, max)
+    analysis.dc_config(supply, out=out / "dc_config.csv")
     analysis.dc_drop(supply, out=out / "dc_drop.csv")
     analysis.dc_table(supply, ret, out=out / "dc_table.csv")
 
-    # the power the copper loses, per net and in all (its sinks' currents times their drop or rise)
+    # the power the copper loses, per net and in all (its loads' currents times their drop or rise)
     analysis.dc_loss(supply, out=out / "dc_loss.csv")
 
     # current density in the copper, and the drop per mm it causes, against 15 A/mm² (the limit
     # set in HyperLynx: a PCB value; thin aluminium takes some 1000 A/mm², to agree on)
     analysis.current_density([supply, ret], max_density=1.5e7, out=out / "current_density.csv")
 
-    # every pin's current and voltage, and the resistance from the VRM to each sink pin
+    # the 15 pins furthest from their source's voltage and the 15 vias carrying the most current;
+    # every pin's current and voltage, and the resistance from the source to each load pin
+    analysis.worst_pins([supply], count=15, out=out / "pin_voltages.csv")
+    analysis.worst_vias([supply], max_current=1.0, count=15, out=out / "via_currents.csv")
     analysis.pins([supply, ret], out=out / "pins.csv")
     analysis.resistance(supply, out=out / "resistance.csv")
 
     # the figures: pin voltages and via currents on the board; per layer the loss, the current
-    # density and the voltage drop from the VRM
-    plots.plot_dc(supply, out, ret)
+    # density and the voltage drop from the source, their colours over (origin, span) as in
+    # HyperLynx's PowerScope
+    plots.plot_dc(supply, out, ret, drop_scale_mV=(-0.0011, 35.0), density_scale_A_mm2=(-0.033, 61.4))
 
 
 @target
@@ -132,7 +187,7 @@ def sparams():
     """4-port S-parameters of each data pair (P, N at the chip, then at the connector), and of CLK
     and CMD to chip 4 (the farthest: the other branches as stubs); insertion and return loss at
     the Nyquist frequency, 80 MHz."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"
+    results = Path(__file__).resolve().parent / "results"
     board = results / "board" / "obelix1_ivtx_ladder_with_nets_v3.1.hyp"
     out = results / "sparams"
 
@@ -157,7 +212,7 @@ def signal_integrity():
     """Each data pair at 160 Mb/s PRBS7: its TDR, eye with loss, crosstalk and jitter, and the
     crosstalk from the ADC lines and rst onto it held low; CLK's waveforms and CMD's eye at every
     chip."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"
+    results = Path(__file__).resolve().parent / "results"
     board = results / "board" / "obelix1_ivtx_ladder_with_nets_v3.1.hyp"
     out = results / "signal_integrity"
 
@@ -175,6 +230,14 @@ def signal_integrity():
     eyes, xts = [], []
     for k in (1, 2, 3, 4):
         pair = f"D{k}"
+        # the models, not the HyperLynx project's: Andreas' SPICE driver at the chip (its input the
+        # stimulus, inverted on N) and his 50 ohm receiver at the connector (fast_rcv_50.sp)
+        models = {
+            f"V{k}.101": {"lib": "fast_drv.sp", "device": "fast_drv", "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"V{k}.101", "Vcc": "", "Gnd": "Gnd"}},
+            f"V{k}.102": {"lib": "fast_drv.sp", "device": "fast_drv", "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"V{k}.102", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{99 + 2 * k}": {"lib": "fast_rcv_50.sp", "device": "Fast_Rcv", "model": "", "io": "input", "ports": {"Vin": f"VTX2.{99 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{100 + 2 * k}": {"lib": "fast_rcv_50.sp", "device": "Fast_Rcv", "model": "", "io": "input", "ports": {"Vin": f"VTX2.{100 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
+        }
         # eye with loss, roughness, crosstalk (traces within 0.5 mm, area fills), and jitter:
         # 100 ps rms random, 300 ps at 5 MHz sine
         real = run.si(
@@ -206,7 +269,7 @@ def signal_integrity():
             sparameter_coupling={"connector": False, "connector_threshold": -20.0, "package": False, "package_threshold": -20.0, "em": False, "em_threshold": -20.0, "fmin": 1e5, "fmax": 2e10},
             driver_states={},
             aggressors=[],
-            models={},
+            models=models,
             component_values={},
         )
 
@@ -242,7 +305,7 @@ def signal_integrity():
             sparameter_coupling={"connector": False, "connector_threshold": -20.0, "package": False, "package_threshold": -20.0, "em": False, "em_threshold": -20.0, "fmin": 1e5, "fmax": 2e10},
             driver_states={f"V{k}.101": "low", f"V{k}.102": "low"},
             aggressors=[*adc, rst],
-            models={},
+            models=models,
             component_values={},
         )
         eyes.append(real)
@@ -251,15 +314,17 @@ def signal_integrity():
 
     # CLK and CMD: from the connector (VTX2.123/124, .121/122) past the four chips' coupling
     # capacitors (C3/C4, C103/C104, C203/C204, C303/C304 on CLK; C1/C2, C101/C102, ... on CMD) to
-    # their pins k.123/124, k.121/122. The HyperLynx project has no models on them: D1's SPICE
-    # driver at the connector and the connector's receiver at each chip, their ports wired as on
-    # D1 ("like"); and no values for the capacitors (an open): 0.2 nF each, the schematic's
+    # their pins k.123/124, k.121/122: Andreas' SPICE driver at the connector and his 50 ohm
+    # receiver at each chip; the HyperLynx project has no values for the capacitors (an open): 0.2 nF each, the schematic's
     coupling_f = 0.2e-9  # F
     chips = ["V1-", "V2-", "V3-", "V4-"]  # the chips' waveforms (HyperLynx names them V(V1-123,V1-124))
     bus_eyes = []
     for name, pin in (("CLK", 123), ("CMD", 121)):
-        driver = {f"VTX2.{pin}": {"like": "V1.101", "io": "output"}, f"VTX2.{pin + 1}": {"like": "V1.101", "io": "output"}}
-        receivers = {f"V{k}.{pin + j}": {"like": "VTX2.101", "io": "input"} for k in (1, 2, 3, 4) for j in (0, 1)}
+        driver = {
+            f"VTX2.{pin}": {"lib": "fast_drv.sp", "device": "fast_drv", "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"VTX2.{pin}", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{pin + 1}": {"lib": "fast_drv.sp", "device": "fast_drv", "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"VTX2.{pin + 1}", "Vcc": "", "Gnd": "Gnd"}},
+        }
+        receivers = {f"V{k}.{pin + j}": {"lib": "fast_rcv_50.sp", "device": "Fast_Rcv", "model": "", "io": "input", "ports": {"Vin": f"V{k}.{pin + j}", "Vcc": "", "Gnd": "Gnd"}} for k in (1, 2, 3, 4) for j in (0, 1)}
         coupling = {f"C{base + i}": coupling_f for base in (0, 100, 200, 300) for i in (1, 2, 3, 4)}
         # with loss, roughness, crosstalk (traces within 0.5 mm, area fills), and jitter: 100 ps
         # rms random, 300 ps at 5 MHz sine; CLK an 80 MHz clock (160 Mb/s DDR, to agree on) as

@@ -45,6 +45,7 @@ layz.pex and layz.gds2hyp get the stack of a KiCad board.
 
 from __future__ import annotations
 
+import json
 import re
 
 try:
@@ -215,9 +216,14 @@ def resolve(path: str | Path) -> Path:
     raise FileNotFoundError(f"no stack file {path} (or a process: {', '.join(known)})")
 
 
-def load(path: str | Path) -> Process:
-    path = resolve(path)
-    d = tomllib.loads(path.read_text())
+def load(path: str | Path | dict) -> Process:
+    """A stack: its file (TOML, or the same as JSON), a process by name (resolve), or its content
+    as a dict (a flow's own: {"name", "outline", "halo_um", "layer": [...], "via": [...]})."""
+    if isinstance(path, dict):
+        d, path = path, "<flow>"
+    else:
+        path = resolve(path)
+        d = json.loads(path.read_text()) if path.suffix.lower() == ".json" else tomllib.loads(path.read_text())
     if "layer" not in d:
         raise ValueError(f"{path}: no [[layer]] entries (a layz stack lists its layers top to bottom)")
     layers = [Layer(name=x["name"], type=x["type"], thickness_um=float(x["thickness_um"]), er=x.get("er"), material=x.get("material"), loss_tangent=x.get("loss_tangent"), gds=x.get("gds"), pads=bool(x.get("pads", False)), zones=bool(x.get("zones", True)), labels=[str(v) for v in x["labels"]] if "labels" in x else _pin_layer(x.get("gds")), x0_mm=x.get("x0_mm")) for x in d["layer"]]

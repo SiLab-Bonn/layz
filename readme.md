@@ -99,7 +99,8 @@ layz/
                           the steps install.sh runs: layz, fastercap, gdscheck, paraview, kicad
 ```
 
-A process is given by name (`stack="uni-bonn-rdl"`, `kit="uni-bonn-rdl"`) or as a stack file;
+A DRC kit is given by name (`kit="uni-bonn-rdl"`); a stack as a stack file, by name
+(`stack="multicb/4L-01"`), or as the same content inline in a flow (the RDL's, in its flow.py);
 the format is in [docs/stacks.md](docs/stacks.md).
 
 ## Flows
@@ -133,18 +134,20 @@ from layz.flow import target
 @target
 def setup():
     """The inputs: Andreas' latest layout and schematic, the RDL's stack."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"  # this clone's results
+    results = Path(__file__).resolve().parent / "results"  # beside this file, a folder per step
     inputs = results / "setup" / "inputs"
     inputs.mkdir(parents=True, exist_ok=True)
-    layout = Path(shutil.copy2("/users/aulm/ivtx/RDL/obelix1_ivtx_ladder_v2.gds", inputs))
-    schematic = Path(shutil.copy2("/users/aulm/ivtx/RDL/obelix1_ivtx_ladder_v2.kicad_sch", inputs))
-    return {"results": results, "layout": layout, "stack": "uni-bonn-rdl", "schematic": schematic}
+    layout = Path(shutil.copy2("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.gds", inputs))
+    schematic = Path(shutil.copy2("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.kicad_sch", inputs))
+    stack = {"name": "Uni Bonn RDL", "outline": "70/0", "layer": [...], "via": [...]}  # top to bottom, as in docs/stacks.md
+    (results / "setup" / "stack.json").write_text(json.dumps(stack))
+    return {"results": results, "layout": layout, "stack": results / "setup" / "stack.json", "schematic": schematic}
 
 
 @target
 def drc():
     """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/uni-bonn-rdl)."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_rdl"
+    results = Path(__file__).resolve().parent / "results"
     layout = results / "setup" / "inputs" / "obelix1_ivtx_ladder_v2.gds"
     checked = drc_run.drc(layout, results / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
     drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
@@ -320,21 +323,35 @@ from layz.hyperlynx import analysis, plots, run
 
 @target
 def dc():
-    """DC drop of the 3 V rails and their returns, against 5 %."""
+    """DC drop and resistances of a 3 V rail and its return, against 5 %."""
     out = RESULTS / "dc"
-    supply = run.dc(BOARD, out / "supply", license="HyperLynx SI/PI", nets=["/3V_1", "/3V_2", "/3V_3", "/3V_4"], include_ref=True, ...)
-    ret = run.dc(BOARD, out / "return", license="HyperLynx SI/PI", nets=["/3V_1", "/3V_2", "/3V_3", "/3V_4"], include_ref=True, ..., return_from=supply / "ports.csv")
+    supply = run.dc(
+        BOARD,
+        out / "supply",
+        license="HyperLynx SI/PI",
+        sources={"VTX2_3V_1": {"voltage": 3.0, "net": "/3V_1", "pins": ["VTX2.1"], "ref_net": "/GND1", "ref_pins": ["VTX2.2"], "model": "simple", "resistance": 0.0, "inductance": 2e-9}},
+        loads={"V1": {"net": "/3V_1", "currents": {"V1.1": 0.1875, "V1.4": 0.1875, ...}, "resistance": 1e6, "ref_net": "/GND1", "ref_pin": "V1.44"}},
+        include_ref=True,
+        max_voltage_drop=5.0,
+        max_current_density=1.5e7,
+        max_via_current=1.0,
+    )
+    ret = run.dc_return(supply, out / "return")
     analysis.dc_drop(supply, max_drop=0.05, out=out / "dc_drop.csv")
     plots.plot_dc(supply, out, ret)
 ```
 
 The analyses (`layz.hyperlynx.run`) each copy the board into a run folder (with its `.bud`/`.pjh`
-project: VRMs, DC sinks, pin models made in the GUI) and run there:
+project and the models beside it) and run there; what a run sets (sources, loads, models) it
+names itself:
 
 * `run.info`: stackup, nets with their lengths, VRMs, modelled pins.
-* `run.dc`: DC drop: pin voltages and currents, every via's current, HyperLynx's CSV report,
-  its PowerScope file and loss map; `return_from=` re-solves the return nets as the supply
-  (HyperLynx maps supply nets only).
+* `run.dc`: DC drop and resistances of the sources' nets, with the sources (where power comes
+  in: a connector's pins, voltage, reference pins, R, L) and loads (each chip's current per pin,
+  its return net) given: pin voltages and currents, every via's current, the resistance from each
+  source pin to each load pin, HyperLynx's CSV report, its PowerScope file and loss map;
+  `run.dc_return` re-solves a supply run's return nets as the supply (HyperLynx maps supply nets
+  only).
 * `run.si`: waveforms (`std`, `osc`) or an eye (`eye`, PRBS) of a net, with real line models
   (or `lossy=False`, ...), `crosstalk=True`, `aggressors=` switched with HyperLynx's stock IBIS
   driver, `jitter=` in seconds. Needs `xvfb-run` (BoardSim reports to EZwave).

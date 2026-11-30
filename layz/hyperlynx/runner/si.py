@@ -65,6 +65,13 @@ for pin, m in job.get("models", {}).items():  # the net's own pins, where the pr
             port = mine.Item(i)
             if port.Name in conn:
                 port.CktConn = conn[port.Name].replace(m["like"], pin)  # its pin for the other's
+    if "ports" in m:  # a SPICE model's ports: what each connects to (a pin, "Stimulus", "Inverted Stimulus", "Gnd", "")
+        ports = p.Model.SpicePorts
+        names = [ports.Item(i).Name for i in range(1, ports.Count + 1)] if ports is not None else []
+        if sorted(names) != sorted(m["ports"]):
+            raise SystemExit(f"{pin}: {device} has the ports {names}, not {sorted(m['ports'])}")
+        for i in range(1, ports.Count + 1):
+            ports.Item(i).CktConn = m["ports"][ports.Item(i).Name]
     p.Model.IoDir = h.hlIoDirOutput if m["io"] == "output" else h.hlIoDirInput
     if m["io"] == "output":
         p.Model.DrvState = h.hlDrvStateSwitching

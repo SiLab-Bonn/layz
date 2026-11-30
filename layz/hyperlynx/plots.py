@@ -146,11 +146,13 @@ def _thinned(x, y, value, cells: int = 1000) -> list[int]:
     return sorted(kept.values(), key=lambda k: value[k])
 
 
-def plot_dc(run: Path, out: Path, ret: Path | None = None) -> list[Path]:
-    """A DC run's figures (``ret``: its return run, layz.hyperlynx.run.dc with return_from):
+def plot_dc(run: Path, out: Path, ret: Path | None = None, *, drop_scale_mV: tuple[float, float] | None = None, density_scale_A_mm2: tuple[float, float] | None = None) -> list[Path]:
+    """A DC run's figures (``ret``: its return run, layz.hyperlynx.run.dc_return):
     dc_pin_voltage and dc_via_current (each pin, each via, where it is on the board), and per layer
     dc_loss_map, dc_current_density and dc_voltage_drop (the drop from the VRM,
-    layz.hyperlynx.drop)."""
+    layz.hyperlynx.drop). ``drop_scale_mV`` and ``density_scale_A_mm2``: the colour scale of the
+    drop and current-density maps as (origin, span), as HyperLynx's PowerScope sets it (values past
+    it take its end colours); None: from the lowest to the highest value."""
     ports, vias = _rows(run / "ports.csv"), [c for c in _rows(run / "vias.csv") if c["x1"]]
     sup, ref = _sides(run)
     paths: list[Path] = []
@@ -185,9 +187,9 @@ def plot_dc(run: Path, out: Path, ret: Path | None = None) -> list[Path]:
     losses = [(side, r, load_thermal(f), _loss(ports, volts)) for side, r, volts in runs for f in sorted(r.glob("Thermal_*.txt"))]
     if losses:
         paths += _plot_loss(losses, out)
-        paths += _plot_current([(side, r, current_density(r)) for side, r, _ in runs], out)
+        paths += _plot_current([(side, r, current_density(r)) for side, r, _ in runs], out, density_scale_A_mm2)
         try:
-            paths += _plot_drop([(side, r) for side, r, _ in runs], out)
+            paths += _plot_drop([(side, r) for side, r, _ in runs], out, drop_scale_mV)
         except Exception as e:  # noqa: BLE001 (the drop map is layz's own estimate: the run's other figures stand without it)
             print(f"warning: no voltage-drop map: {e}")
     return paths
@@ -264,6 +266,7 @@ def _net_maps(
     log: bool = False,
     ramp: Ramp = Ramp.BLUE_RED,
     scales: bool = True,
+    scale: tuple[float, float] | None = None,
 ) -> Plot:
     """A board's maps as one chart from above at its own form (x and y in metres, one scale): a map
     to each net and copper layer of each side (the supply run, the return run), on one colour scale
@@ -274,7 +277,7 @@ def _net_maps(
     cells, and keyed by its net and layer (``Heatmap.keys``: a page's boxes show or hide it).
     ``sides``: (its title, its run, its nets, {layer: grid, row 0 at the bottom}, extent [x0, x1,
     y0, y1] in mm, {layer: a place to ring (x mm, y mm)}). A grid finer than 1000 cells is drawn
-    1000 across."""
+    1000 across. ``scale``: the colours' (origin, span) in the maps' unit; None: their range."""
     import shapely
 
     from layz.report import board as boardfile
@@ -315,6 +318,7 @@ def _net_maps(
                         outline=_rings(metal, tol) if ready is not None else [],
                         keys=[f"net {net}", f"layer {lay}"],
                         ramp=ramp,
+                        **({"range": (scale[0], scale[0] + scale[1])} if scale is not None and "range" in Heatmap.__dataclass_fields__ else {}),
                     )
                 )
         r = 0.012 * (ext[1] - ext[0]) / MM
@@ -323,7 +327,7 @@ def _net_maps(
     return _to_scale(Plot(name=name, title=f"{title}, {sides_said}", x_label="x (m)", y_label="y (m)", x=[], series={}, maps=maps, shapes=shapes, scales=scales))
 
 
-def _plot_current(maps, out: Path) -> list[Path]:
+def _plot_current(maps, out: Path, scale: tuple[float, float] | None = None) -> list[Path]:
     """Current density per layer (dc_current_density), each layer's highest ringed: the layers
     carrying at least a thousandth of the highest."""
     top = max((np.nanmax(J) for _, _, dens in maps for J, _, _ in dens.values() if np.isfinite(J).any()), default=0.0)
@@ -339,7 +343,7 @@ def _plot_current(maps, out: Path) -> list[Path]:
             k = np.unravel_index(np.nanargmax(J), J.shape)
             ringed[lay] = (ext[0] + (k[1] + 0.5) * (ext[1] - ext[0]) / J.shape[1], ext[2] + (k[0] + 0.5) * (ext[3] - ext[2]) / J.shape[0])
         sides.append((side, run, _solved(run), {lay: dens[lay][0] / MM**2 for lay in layers}, ext, ringed))
-    return figures.write(_net_maps("dc_current_density", "Current density", "Current density (A/mm²)", sides), out / "dc_current_density") if sides else []
+    return figures.write(_net_maps("dc_current_density", "Current density", "Current density (A/mm²)", sides, scale=scale), out / "dc_current_density") if sides else []
 
 
 def _plot_loss(maps, out: Path) -> list[Path]:
@@ -358,7 +362,7 @@ def _plot_loss(maps, out: Path) -> list[Path]:
     return figures.write(_net_maps("dc_loss_map", "Joule loss density", "Loss density (W/mm²)", sides, log=True, ramp=Ramp.DENSITY, scales=False), out / "dc_loss_map") if sides else []
 
 
-def _plot_drop(runs: list[tuple[str, Path]], out: Path) -> list[Path]:
+def _plot_drop(runs: list[tuple[str, Path]], out: Path, scale_mV: tuple[float, float] | None = None) -> list[Path]:
     """The voltage drop from the VRM at every place of the copper (dc_voltage_drop;
     layz.hyperlynx.drop: a supply run's drop from its VRM's voltage, a return run's rise from its
     reference), per layer carrying current. Each run's sink pins check it against HyperLynx's
@@ -376,7 +380,7 @@ def _plot_drop(runs: list[tuple[str, Path]], out: Path) -> list[Path]:
         grids = {lay: g["drop"] for lay, g in m["layers"].items() if np.isfinite(g["drop"]).any()}
         if grids:
             sides.append((f"{side}: {', '.join(m['nets'])}", r, set(m["nets"]), grids, m["extent"], {}))
-    return figures.write(_net_maps("dc_voltage_drop", "Voltage drop from the VRM", "Voltage drop (V)", sides), out / "dc_voltage_drop") if sides else []
+    return figures.write(_net_maps("dc_voltage_drop", "Voltage drop from the source", "Voltage drop (V)", sides, scale=(scale_mV[0] / 1e3, scale_mV[1] / 1e3) if scale_mV is not None else None), out / "dc_voltage_drop") if sides else []
 
 
 # ------------------------------------------------------------------------------------------ SI

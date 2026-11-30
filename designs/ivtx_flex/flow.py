@@ -5,7 +5,7 @@
 #
 # The steps run in this file's order. setup copies the inputs (Andreas' KiCad board and schematic,
 # from /users/aulm/ivtx/Flex on every run) and says where the run goes; each step after it names
-# everything it uses itself, in this clone's results/ivtx_flex/<step>/.
+# everything it uses itself, in results/<step>/ beside this file.
 
 import shutil
 from pathlib import Path
@@ -23,7 +23,7 @@ from layz.lvs import run as lvs_run
 def setup():
     """The inputs: Andreas' latest KiCad board (its stackup inside) and schematic, copied from
     /users/aulm/ivtx/Flex, and his HyperLynx project and models; HyperLynx's writable overlay."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_flex"  # this clone's results, from wherever it runs
+    results = Path(__file__).resolve().parent / "results"  # beside this file, a folder per step
     project = Path("/users/aulm/HyperLynx/simulations/Flex")
 
     # his KiCad board and schematic, copied in on every run; the schematic under the board's
@@ -56,7 +56,7 @@ def setup():
 @target
 def drc():
     """KiCad's DRC of the flex, with the rules in its board."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_flex"
+    results = Path(__file__).resolve().parent / "results"
     layout = next((results / "setup" / "kicad").glob("*.kicad_pcb"))
     checked = drc_run.board(layout, results / "drc", refill_zones=True, all_track_errors=False)
     drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
@@ -66,7 +66,7 @@ def drc():
 def lvs():
     """KiCad's schematic parity of the flex: footprints and nets against flex.kicad_sch, and
     unconnected copper."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_flex"
+    results = Path(__file__).resolve().parent / "results"
     layout = next((results / "setup" / "kicad").glob("*.kicad_pcb"))
     checked = lvs_run.board(layout, results / "lvs", refill_zones=True)
     lvs_analysis.parity(checked, out=checked / "summary.csv")
@@ -77,7 +77,7 @@ def board():
     """The board for HyperLynx (KiCad's exporter), its signal nets (up to 0.3 mm wide) as traces;
     GND and +3V0 stay pours. Then what HyperLynx sees in it (stackup, nets and
     lengths, VRMs, modelled pins), and the pins their net's copper doesn't reach."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_flex"
+    results = Path(__file__).resolve().parent / "results"
     layout = next((results / "setup" / "kicad").glob("*.kicad_pcb"))
     board = results / "board" / f"{layout.stem}.hyp"  # his HyperLynx project goes with the board's name
     gds2hyp.hyp(layout, board, stack=None, refill=True, traces="auto", trace_max_width=0.3)
@@ -94,15 +94,27 @@ def board():
 def power_integrity():
     """DC of the ladder's 3 V supply over the flex: +3V0 from the connector to the ladder at 12 A
     (four chips at 3 A), and its GND return; resistance, drop, current density; the maps."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_flex"
+    results = Path(__file__).resolve().parent / "results"
     board = results / "board" / f"{next((results / 'setup' / 'kicad').glob('*.kicad_pcb')).stem}.hyp"
     out = results / "power_integrity"
-    # the supply, defined here (the board's HyperLynx project has none): 3.0 V at the connector's
-    # +3V0 pins, referenced to GND beside them; the load at the ladder's supply pin
-    supply = run.dc(board, out / "supply", license="HyperLynx SI/PI", nets=["+3V0"], include_ref=True, vrms={"+3V0": {"voltage": 3.0, "pins": ["J1.2", "J1.4", "J1.6", "J1.8", "J1.10"], "ref": ["J1.9"]}}, sinks={"+3V0": {"pins": ["iVTX1.1"], "resistance": 1e6}}, vrm_references={}, sink_currents={"+3V0": 12.0}, max_voltage_drop=5.0, max_current_density=1.5e7, max_via_current=1.0, return_from=None, return_vrm_type="simple", return_sink_resistance=1e6)
-    # the return, re-solved as the supply with the currents the first run measured (HyperLynx
+    # the source: 3.0 V at the connector's +3V0 pins, its reference J1.9 on GND beside them (simple
+    # model, 0 ohm, 2 nH); the load: the ladder's supply pin iVTX1.1 drawing 12 A (four chips at
+    # 3 A, 1 Mohm across), returned on GND. Solved with the return
+    supply = run.dc(
+        board,
+        out / "supply",
+        license="HyperLynx SI/PI",
+        sources={"J1_3V0": {"voltage": 3.0, "net": "+3V0", "pins": ["J1.2", "J1.4", "J1.6", "J1.8", "J1.10"], "ref_net": "GND", "ref_pins": ["J1.9"], "model": "simple", "resistance": 0.0, "inductance": 2e-9}},
+        loads={"iVTX1": {"net": "+3V0", "currents": {"iVTX1.1": 12.0}, "resistance": 1e6, "ref_net": "GND", "ref_pin": None}},
+        include_ref=True,
+        max_voltage_drop=5.0,
+        max_current_density=1.5e7,
+        max_via_current=1.0,
+    )
+    # the return, re-solved as the supply with the currents the supply run measured (HyperLynx
     # maps the loss of supply nets only)
-    ret = run.dc(board, out / "return", license="HyperLynx SI/PI", nets=["+3V0"], include_ref=True, vrms={"+3V0": {"voltage": 3.0, "pins": ["J1.2", "J1.4", "J1.6", "J1.8", "J1.10"], "ref": ["J1.9"]}}, sinks={"+3V0": {"pins": ["iVTX1.1"], "resistance": 1e6}}, vrm_references={}, sink_currents={}, max_voltage_drop=5.0, max_current_density=1.5e7, max_via_current=1.0, return_from=supply / "ports.csv", return_vrm_type="simple", return_sink_resistance=1e6)
+    ret = run.dc_return(supply, out / "return")
+    analysis.dc_config(supply, out=out / "dc_config.csv")
     analysis.dc_drop(supply, out=out / "dc_drop.csv")
     analysis.dc_table(supply, ret, out=out / "dc_table.csv")
 
@@ -111,6 +123,8 @@ def power_integrity():
     analysis.current_density([supply, ret], max_density=1.5e7, out=out / "current_density.csv")
 
     # every pin's current and voltage, and the resistance from the VRM to each sink pin
+    analysis.worst_pins([supply], count=15, out=out / "pin_voltages.csv")
+    analysis.worst_vias([supply], max_current=1.0, count=15, out=out / "via_currents.csv")
     analysis.pins([supply, ret], out=out / "pins.csv")
     analysis.resistance(supply, out=out / "resistance.csv")
 
@@ -123,7 +137,7 @@ def power_integrity():
 def sparams():
     """4-port S-parameters of each data pair (P, N at the ladder, then at the connector);
     insertion and return loss at its Nyquist frequency, 80 MHz."""
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_flex"
+    results = Path(__file__).resolve().parent / "results"
     board = results / "board" / f"{next((results / 'setup' / 'kicad').glob('*.kicad_pcb')).stem}.hyp"
     out = results / "sparams"
     # chip k's data pair DATA_CHIP_k from the ladder (iVTX1.3k+3, 3k+4) to the connector (J1.6k+5, 6k+7)
@@ -142,7 +156,7 @@ def signal_integrity():
 
     # TDR of the pair from its S-parameters (the sparams step): a 50 ps step into each port and
     # each end's pair; distance at v = c/sqrt(eps_eff), eps_eff 3.6 (the dielectric's, to agree on)
-    results = Path(__file__).resolve().parents[2] / "results" / "ivtx_flex"
+    results = Path(__file__).resolve().parent / "results"
     board = results / "board" / f"{next((results / 'setup' / 'kicad').glob('*.kicad_pcb')).stem}.hyp"
     out = results / "signal_integrity"
     sps = [results / "sparams" / f"DATA_CHIP_{k}" for k in (1, 2, 3, 4)]

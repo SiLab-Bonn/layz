@@ -74,32 +74,39 @@ def info(board, out, *, license: str) -> Path:
     return _run("info", board, out, options)
 
 
-def dc(board, out, *, license: str, nets: list[str], include_ref: bool, vrms: dict, sinks: dict, vrm_references: dict, sink_currents: dict, max_voltage_drop: float, max_current_density: float, max_via_current: float, return_from, return_vrm_type: str, return_sink_resistance: float) -> Path:
-    """DC drop (PowerSI DC) of supply nets: pin voltages and currents, via currents, HyperLynx's
-    report and PowerScope file, the loss map of each supply net.
+def dc(board, out, *, license: str, sources: dict, loads: dict, include_ref: bool, max_voltage_drop: float, max_current_density: float, max_via_current: float) -> Path:
+    """DC drop and resistances (PowerSI DC) of the sources' nets: pin voltages and currents, via
+    currents, the resistance from each source pin to each load pin, HyperLynx's report and
+    PowerScope file, the loss map of each supply net. The sources and loads given replace whatever
+    the board's project holds on their nets.
 
-    nets                    supply nets to solve
-    include_ref             also solve their reference (return) nets
-    vrms                    {net: {"voltage": V, "pins": [power pins], "ref": [reference pins]}}:
-                            a VRM made where the board's project has none on that net; {} for none
-    sinks                   {net: {"pins": [pins], "resistance": ohm}}: DC sinks put on those pins
-                            where they have none (sink_currents then sets their current); {}
-    vrm_references          {net: pin}: a reference pin for VRMs that have none (HyperLynx needs
-                            one, also when the reference nets aren't solved); {} for none
-    sink_currents           {net: A}: the net's total load, spread evenly over its sink pins (those
-                            with a DC sink in the board's project); {} keeps the project's sinks
-    max_voltage_drop        HyperLynx's constraint for its report: % of the VRM voltage
-    max_current_density     A/m^2, for the report
-    max_via_current         A per via, for the report
-    return_from             None, or a supply run's ports.csv: solve the return nets as the supply
-                            (HyperLynx maps supply nets only), with the measured currents as sinks
-    return_vrm_type         "simple" or "advanced": the VRM made at the old reference pins
-    return_sink_resistance  ohm across each moved sink (a sink is a current source; 0 is a short)
+    sources              {name: {"voltage": V, "net": supply net, "pins": [its pins], "ref_net":
+                         return net, "ref_pins": [its pins] (HyperLynx needs one), "model":
+                         "simple" | "advanced", "resistance": ohm, "inductance": H}}: where the
+                         power comes from (HyperLynx's VRMs), e.g. a connector's pins
+    loads                {name: {"net": supply net, "currents": {pin: A}, "resistance": ohm (across
+                         each pin's current source), "ref_net": return net, "ref_pin": a pin of
+                         it or None}}: what draws the power (HyperLynx's DC sinks), named by their
+                         component (a chip); HyperLynx returns a load's current through its
+                         component's pins on ref_net, so the component needs one
+    include_ref          also solve the reference (return) nets: the return path
+    max_voltage_drop     HyperLynx's constraint for its report: % of the source voltage
+    max_current_density  A/m^2, for the report
+    max_via_current      A per via, for the report
     """
-    options = {k: v for k, v in locals().items() if k not in ("board", "out")}
-    if return_from is not None:
-        options["return_from"] = str(Path(return_from).resolve())
+    options = {k: v for k, v in locals().items() if k not in ("board", "out")} | {"return_from": None}
     return _run("dc", board, out, options)
+
+
+def dc_return(supply: Path, out) -> Path:
+    """The return nets of a DC run (``supply``, from dc with include_ref) solved as the supply, for
+    their loss map, which HyperLynx gives for supply nets only: each source moved to its reference
+    pins, the return currents the supply run measured as the loads (DC is linear). Every setting
+    is the supply run's (its job.json)."""
+    supply = Path(supply).resolve()
+    job = json.loads((supply / "job.json").read_text())
+    options = {k: job[k] for k in ("license", "sources", "loads", "include_ref", "max_voltage_drop", "max_current_density", "max_via_current")} | {"return_from": str(supply / "ports.csv")}
+    return _run("dc", Path(job["source"]), out, options)
 
 
 def si(board, out, *, license: str, net: str, operation: str, simulator: str, corner: str, probe: str, stimulus_scope: str, bit_sequence: str, prbs_order: int, repetitions: int, frequency: float, duty_cycle: float, initial_state: str, stop_s, step_s, jitter: dict, lossy: bool, roughness: bool, trapezoid: bool, nonfunctional_pads: bool, crosstalk: bool, trace_coupling: dict, area_fill_coupling: dict, sparameter_coupling: dict, driver_states: dict, aggressors: list[dict], models: dict, component_values: dict) -> Path:
@@ -132,7 +139,9 @@ def si(board, out, *, license: str, net: str, operation: str, simulator: str, co
     aggressors           [{"driver": pin, "receivers": [pins], "lib", "device", "model"}]: these
                          pins get that IBIS model and the driver switches (a lib not beside the
                          board comes from HyperLynx's Libs/, e.g. modvsez.ibs, MODvsEZIBIS, "3")
-    models               {pin: {"lib", "device", "model", "io": "output" | "input"}}, or {pin:
+    models               {pin: {"lib", "device", "model", "io": "output" | "input", "ports": {port:
+                         what it connects to}}} ("ports" for a SPICE model: a pin, "Stimulus",
+                         "Inverted Stimulus", "Gnd" or ""; "model" "" for one), or {pin:
                          {"like": another pin, "io": ...}}: the net's own pins' models where the
                          board's project has none (an output switches); "like" copies that pin's
                          model and how its SPICE ports connect (stimulus, the pin, ground)
