@@ -2,7 +2,7 @@
 ``Figure`` of panels), its values in base SI units with the unit ending its label ("Time (s)": the
 renderers pick the prefix), and is written here, three files from the one spec:
 
-    <stem>.json   the spec itself (a run's report draws it: layz.web.report)
+    <stem>.json   the spec itself (a run's report draws it: layz.report.run)
     <stem>.svg    drawn for a page (layz.visual.svg)
     <stem>.pdf    drawn for print (layz.visual.mpl)
 

@@ -258,14 +258,14 @@ def _layer_maps(name: str, title: str, label: str, sides: list[tuple[str, Path, 
     """Maps per layer of a board as one figure: a panel to each side (the supply run, the return
     run) and copper layer, the board from above at its own form (x and y in metres, one scale),
     the map shown inside the outline of the copper of the side's nets on that layer and smooth
-    (``Heatmap.outline``: the copper is the run's own board's, layz.web.board). ``sides``: (its
+    (``Heatmap.outline``: the copper is the run's own board's, layz.report.board). ``sides``: (its
     title, its run, its nets, {layer: grid, row 0 at the bottom}, extent [x0, x1, y0, y1] in mm,
     {layer: a place to ring (x mm, y mm)}). A grid finer than 1000 cells is drawn 1000 across.
 
     A side's layers take one colour scale: the renderers scale each map by its own values, so on
     each layer two cells clear of the copper (never seen: the outline hides them) hold the side's
     least and greatest value."""
-    from layz.web import board as boardfile
+    from layz.report import board as boardfile
 
     panels = []
     for side, run, nets, grids, ext, ringed in sides:

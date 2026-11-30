@@ -31,7 +31,7 @@ Then each user, without sudo, from the repo root:
 lists them all and stops before installing anything. Then it installs, into your home and this
 repo: layz itself (`install/layz.sh`), FasterCap (`install/fastercap.sh`), gdscheck
 (`install/gdscheck.sh`), ParaView where it isn't a system package (`install/paraview.sh`), checks
-KiCad 10 (`install/kicad.sh`), and ends with `layz doctor` and layz's tests. Each step also runs
+KiCad 10 (`install/kicad.sh`), and ends with `layz --doctor` and layz's tests. Each step also runs
 on its own, without arguments. The commands work in the same terminal afterwards.
 
 Keep the clone: layz runs from it, from its own environment `.layz-env/` (nobody activates it).

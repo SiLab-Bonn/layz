@@ -1,4 +1,4 @@
-"""layz's tests, run by `layz doctor` (tests needing FasterCap or KiCad are skipped without them)."""
+"""layz's tests, run by `layz --doctor` (tests needing FasterCap or KiCad are skipped without them)."""
 
 from __future__ import annotations
 
@@ -26,8 +26,10 @@ needs_fastercap = pytest.mark.skipif(not HAVE_FASTERCAP, reason="FasterCap not o
 def test_cli_lists_commands(capsys):
     assert cli.main(["--help"]) == 0
     out = capsys.readouterr().out
-    assert "layz run FLOW" in out and "layz doctor" in out
-    assert cli.main(["drc"]) == 2  # no other commands
+    assert "layz --design DESIGN" in out and "layz --doctor" in out and "--view STEP" in out
+    with pytest.raises(SystemExit) as refused:  # no other commands
+        cli.main(["drc"])
+    assert refused.value.code == 2
 
 
 def test_stack_heights_from_order():
@@ -506,10 +508,10 @@ def test_flow_targets(tmp_path, capsys, monkeypatch):
 
     flow = tmp_path / "flow.py"
     flow.write_text('from layz.flow import target\nDONE = []\n\n@target\ndef first():\n    """One."""\n    DONE.append("first")\n\n@target\ndef second():\n    """Two, after first."""\n    if "first" not in DONE:\n        first()\n    (DONE.append("second"), open(__file__ + ".out", "w").write(" ".join(DONE)))\n\n@target\ndef third():\n    """Fails."""\n    raise SystemExit("broken")\n\n@target\ndef fourth():\n    """After the failure."""\n    open(__file__ + ".4", "w").write("ran")\n')
-    assert targets.main([str(flow)]) == 1  # every target in order, stopping at the failing third
+    assert targets.run(flow) == 1  # every target in order, stopping at the failing third
     assert (tmp_path / "flow.py.out").read_text() == "first second" and not (tmp_path / "flow.py.4").exists()
     assert "first, second, third, fourth" in capsys.readouterr().out
-    assert cli.main(["run", str(tmp_path)]) == 1  # the folder with flow.py
+    assert cli.main(["--design", str(tmp_path)]) == 1  # the folder with flow.py
     import json
 
     run = json.loads((tmp_path / "results" / tmp_path.name / "run.json").read_text())
@@ -546,7 +548,7 @@ def test_flow_skip(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     (tmp_path / "flow.py").write_text('from layz.flow import Skip, target\n\n@target\ndef a():\n    raise Skip("no board")\n\n@target\ndef b():\n    open("b.ran", "w").write("")\n')
-    assert targets.main([str(tmp_path)]) == 0 and (tmp_path / "b.ran").exists()
+    assert targets.run(tmp_path / "flow.py") == 0 and (tmp_path / "b.ran").exists()
 
 
 def test_tdr(tmp_path):
@@ -598,7 +600,7 @@ def test_pair_waves(tmp_path):
     assert np.allclose(v, 2 * t * 1e9)
 
 
-# ------------------------------------------------------------------ the report (layz.web)
+# ------------------------------------------------------------------ the report (layz.report)
 
 
 def _run_folder(tmp_path):
@@ -649,7 +651,7 @@ def test_report_of_a_run(tmp_path):
     """A run's report: the summary, every step with its tables and what it made; one page that
     needs nothing else (no script, no address but the SVG namespace, no font named), and the same
     as Markdown with its figures beside it."""
-    from layz.web import report
+    from layz.report import run as report
 
     folder = _run_folder(tmp_path)
     page_path = report.write(folder)
@@ -702,7 +704,7 @@ def test_report_table_parts():
     """A table wider than the page's left column: in parts as wide as each other, each with the
     column that names its rows and the verdict that colours them; a narrow one as it is."""
     from layz.visual.table import Table
-    from layz.web import report
+    from layz.report import run as report
 
     narrow = Table(["rule", "violations", "pass"], [{"rule": "RDL.M1.width", "violations": 0, "pass": True}])
     assert report._fitted(narrow) == [narrow]
@@ -718,7 +720,7 @@ def test_marks_carry_the_keys_their_rows_pick_them_by():
     findings are named as their table names them."""
     from layz.lvs import run as lvs_run
     from layz.visual.layout import Geometry
-    from layz.web import drawing
+    from layz.report import drawing
 
     board = drawing.Board(Geometry({"M1": [[[(0.0, 0.0), (0.0, 10.0), (100.0, 10.0), (100.0, 0.0)]]]}, (0.0, 0.0, 100.0, 10.0)), {"M1": (0.0, 0.035)}, 1.0, {"M1": "F.Cu"})
     boxes = [{"rule": "open", "what": "A is split", "box": [12.0, 5.0, 12.0, 5.0]}, {"rule": "short", "what": "B and C are one net", "box": [12.05, 5.0, 12.05, 5.0]}, {"rule": "open", "what": "A is split", "box": [60.0, 5.0, 60.0, 5.0]}, {"rule": "open", "what": "D is split", "box": [90.0, 2.0, 91.0, 3.0]}]
@@ -744,7 +746,7 @@ def test_maps_inside_the_copper(tmp_path):
 
     from layz.hyperlynx import plots
     from layz.visual import Figure, axes
-    from layz.web import board as boardfile
+    from layz.report import board as boardfile
 
     run = tmp_path / "supply"
     (run / "board").mkdir(parents=True)
@@ -792,7 +794,7 @@ def test_kicad_drawings_and_theme(tmp_path):
     up in the colours of the report's own layout drawings."""
     from layz.visual import palette
     from layz.visual.palette import Scheme
-    from layz.web import drawing, layout
+    from layz.report import drawing, layout
 
     light, dark = tmp_path / "light.svg", tmp_path / "dark.svg"
     light.write_text('<svg xmlns="http://www.w3.org/2000/svg"><!-- light --></svg>')
@@ -806,15 +808,3 @@ def test_kicad_drawings_and_theme(tmp_path):
     assert theme["meta"]["name"] == "layz_adwaita_light" and {k: hexed(v) for k, v in theme["board"]["copper"].items()} == {"f": palette.layer("M3").fill(Scheme.LIGHT), "in1": palette.layer("M2").fill(Scheme.LIGHT), "b": palette.layer("M1").fill(Scheme.LIGHT)}
     assert hexed(layout.board_theme(["F.Cu", "B.Cu"], dark=True)["board"]["copper"]["f"]) == palette.layer("M2").fill(Scheme.DARK)
     assert layout.board_copper(TESTS / "pcb_plates.kicad_pcb") == ["F.Cu", "B.Cu"]
-
-
-def test_web_lists_the_reports(tmp_path, monkeypatch):
-    """`layz web`'s first page: each run that has a report, with a link to it."""
-    from layz.web import server
-
-    monkeypatch.chdir(tmp_path)
-    assert "no reports yet" in server.index()
-    folder = _run_folder(tmp_path)
-    (folder / "report.html").write_text("<!doctype html>")
-    page = server.index()
-    assert '<a href="demo/report.html">demo</a>' in page and "2026-01-02 03:04:05" in page and "drc errors" in page and "<script" not in page

@@ -1,4 +1,4 @@
-"""Run HyperLynx (Siemens, licensed) headless from layz: the targets of a flow (`layz run`).
+"""Run HyperLynx (Siemens, licensed) headless from layz: the targets of a flow (`layz --design`).
 
 HyperLynx ships its own Python (``Scripting/bin/pythonHL``, 3.11) with a ``hyperlynx`` module
 that drives BoardSim without its GUI. layz (its own venv) prepares everything around it and

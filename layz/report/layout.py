@@ -1,4 +1,4 @@
-"""A design's inputs for its report (layz.web.report): a GDS's copper on its stack's layers
+"""A design's inputs for its report (layz.report.run): a GDS's copper on its stack's layers
 (KLayout), a KiCad board or schematic as SVG (kicad-cli), a netlist as its nets."""
 
 from __future__ import annotations

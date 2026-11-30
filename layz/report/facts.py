@@ -8,7 +8,7 @@ from pathlib import Path
 
 def _copper_area(b: dict) -> dict[str, float]:
     """Each copper layer's metal area (mm²): its pours, traces and pads merged, overlaps counted once."""
-    from layz.web.board import NM, copper
+    from layz.report.board import NM, copper
 
     return {name: region.area() * NM * NM for name, region in copper(b).items()}
 

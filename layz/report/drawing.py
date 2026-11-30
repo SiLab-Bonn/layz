@@ -1,5 +1,5 @@
-"""A run's layouts as the report's drawings (layz.visual.layout): a board (layz.web.board.read, a
-.hyp) or a GDS on its stack (layz.web.layout.gds) as shapes by generic layer key, drawn from
+"""A run's layouts as the report's drawings (layz.visual.layout): a board (layz.report.board.read, a
+.hyp) or a GDS on its stack (layz.report.layout.gds) as shapes by generic layer key, drawn from
 above, as solids and with a check's findings marked; KiCad's own drawings of a schematic or board,
 one per colour scheme.
 
@@ -17,9 +17,9 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
+from layz.report.board import NM, copper
 from layz.visual import layout
-from layz.visual.layout import Geometry, Label, Mark
-from layz.web.board import NM, copper
+from layz.visual.layout import Finding, Geometry, Label, Mark
 
 MOST_MARKS = 200  # findings drawn on a layout
 MOST_LABELS = 24  # a layout's labels drawn (more would cover it)
@@ -50,7 +50,7 @@ def _circle(x: float, y: float, d: float):
 
 
 def board(b: dict) -> Board:
-    """A board or a GDS's layout (the dict layz.web.board.read and layz.web.layout.gds make) as
+    """A board or a GDS's layout (the dict layz.report.board.read and layz.report.layout.gds make) as
     shapes by generic key, with its stack's heights."""
     import klayout.db as kdb
 
@@ -107,51 +107,25 @@ def board(b: dict) -> Board:
 
 def views(name: str, b: Board) -> tuple[str, str]:
     """A layout's drawings for a page (its layers' legend, then from above and as solids from two
-    sides behind a switch) and the one a Markdown page shows (from above)."""
-    keys = b.keys
-    shown = [("top", layout.top(b.geometry, standalone=False))]
-    shown += [(f"{azimuth}°", layout.solid(b.geometry, b.heights, azimuth=azimuth, stretch=b.stretch, standalone=False)) for azimuth in (-35, 145)]
-    return layout.legend(keys) + layout.views(name, shown), layout.top(b.geometry)
+    sides behind a switch, whatever its size) and the one a Markdown page shows (from above):
+    layz.visual.layout.overview, as FRIDA's reports draw a layout."""
+    return layout.overview(name, b.geometry, b.heights, stretch=b.stretch, sides=(-35, 145), most=None)
 
 
 def marks(boxes: list[dict], b: Board, listed: Collection[str] = ()) -> list[Mark]:
-    """A check's findings (markers.json: rule, what, box in mm) as marks on a layout: each at least
-    five pixels of the drawing across, those at one place one mark (its rule named; of several,
-    their number), at most MOST_MARKS of them. Beyond a dozen marks a name stands at its first
-    mark alone (on every one they would cover each other).
-
-    A mark's keys are what a table's rows pick it by (layz.visual.pick): every rule it stands for
-    (a table of rules: each row its rule's marks), and each of its findings' own text where a table
-    lists the findings one by one (``listed``: the texts it lists; each row its own marks)."""
-    least = 0.008 * (b.geometry.box[2] - b.geometry.box[0])
-    places: dict[tuple[int, int], dict] = {}
-    for m in boxes:
-        left, bottom, right, top = m["box"]
-        cx, cy = (left + right) / 2, (bottom + top) / 2
-        place = places.setdefault((round(cx / least), round(cy / least)), {"rules": [], "whats": [], "box": [cx, cy, cx, cy]})
-        if m["rule"] not in place["rules"]:
-            place["rules"].append(m["rule"])
-        if m.get("what") in listed and m["what"] not in place["whats"]:
-            place["whats"].append(m["what"])
-        place["box"] = [min(place["box"][0], left), min(place["box"][1], bottom), max(place["box"][2], right), max(place["box"][3], top)]
-    found, named = [], set()
-    for place in list(places.values())[:MOST_MARKS]:
-        left, bottom, right, top = place["box"]
-        cx, cy, w, h = (left + right) / 2, (bottom + top) / 2, max(right - left, least), max(top - bottom, least)
-        rules = place["rules"]
-        text = rules[0] if len(rules) == 1 else f"{len(rules)} rules"
-        ring = [(cx - w / 2, cy - h / 2), (cx - w / 2, cy + h / 2), (cx + w / 2, cy + h / 2), (cx + w / 2, cy - h / 2)]
-        found.append(Mark("" if len(places) > 12 and text in named else text, ring, keys=(*rules, *place["whats"])))
-        named.add(text)
-    return found
+    """A check's findings (markers.json: rule, what, box in mm) as marks on a layout
+    (layz.visual.layout.finding_marks: those at one place one mark, at least five pixels of the
+    drawing across, at most MOST_MARKS). A mark's keys are what a table's rows pick it by: every
+    rule it stands for, and each finding's own text where a table lists the findings one by one
+    (``listed``)."""
+    found = [Finding(m["rule"], tuple(m["box"]), m.get("what") or "") for m in boxes]
+    return layout.finding_marks(found, b.geometry, listed=listed, most=MOST_MARKS)
 
 
 def marked(boxes: list[dict], b: Board, listed: Collection[str] = ()) -> tuple[str, str, tuple[str, ...]]:
     """A layout from above, faded, a check's findings marked on it: for a page, for Markdown, and
     the keys its marks carry (what the step's tables' rows can pick)."""
-    found = marks(boxes, b, listed)
-    keys = tuple(dict.fromkeys(key for mark in found for key in mark.keys))
-    return layout.top(b.geometry, marks=found, faded=True, standalone=False), layout.top(b.geometry, marks=found, faded=True), keys
+    return layout.marked(b.geometry, marks(boxes, b, listed))
 
 
 def kicad(light: Path, dark: Path | None, about: str, wide: bool = False) -> str:

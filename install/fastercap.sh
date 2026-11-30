@@ -79,4 +79,4 @@ fi
 onpath_link "$TOOLS/src/FastFieldSolvers/build/FasterCap" FasterCap
 [[ -n "$fastcap2" ]] && onpath_link "$TOOLS/src/FastCap2/build/fastcap" fastcap
 onpath_done
-echo "check with: layz doctor"
+echo "check with: layz --doctor"

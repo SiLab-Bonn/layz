@@ -1,7 +1,7 @@
 # iVTX RDL ladder (obelix1 chips on the Uni Bonn RDL, Andreas Ulm): the full flow, from the
 # GDS's design rules and connectivity to SI and power.
 #
-#   layz run designs/ivtx_rdl          (the HyperLynx targets: on juno or jupiter)
+#   layz --design ivtx_rdl          (the HyperLynx targets: on juno or jupiter)
 #
 # The targets run in this file's order. setup names the inputs; each target after it names
 # every setting it uses (layz.drc.run, layz.lvs.run, layz.hyperlynx.run document them), runs,

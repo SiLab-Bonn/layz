@@ -28,7 +28,7 @@ def drop_map(run: Path) -> dict:
     from scipy.sparse.csgraph import dijkstra
 
     from layz.hyperlynx import copper
-    from layz.web import board as boardfile
+    from layz.report import board as boardfile
 
     hyp = next((run / "board").glob("*.hyp"))
     solved = set(json.loads((run / "summary.json").read_text())["nets"])

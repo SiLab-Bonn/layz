@@ -1,12 +1,18 @@
-"""`layz run FLOW`: a design's flow, its @target functions run in order.
+"""`layz --design DESIGN`: a design's flow, its @target functions (its steps) run in order.
 
-    layz run designs/ivtx_rdl                     the flow.py in that folder, every step
-    layz run designs/ivtx_rdl/flow.py             the same
-    layz drc lvs designs/ivtx_rdl                 only these steps (and setup, first: the inputs);
-                                                  the others keep their last run's results
+    layz --design ivtx_rdl                        designs/ivtx_rdl/flow.py, every step: a new run
+    layz --design path/to/flow.py                 a flow elsewhere (or the folder with it)
+    layz --design ivtx_rdl --to lvs               from the first step to lvs
+    layz --design ivtx_rdl --from dc              the last run resumed at dc: setup (the inputs) again,
+                                                  then dc to the last step; the steps before dc keep
+                                                  what the last run recorded of them
+    layz --design ivtx_rdl --from drc --to lvs    drc to lvs, the others as the last run left them
+
+--from and --to name a step (a target); --to is optional (the last step). From a step after the
+first, the run resumes the last one: where it stopped or failed, give that step.
 
 At the end, the run's report is written, results/NAME/report.html (and report.md): open the page
-in a browser as it is (`layz web` serves the same file).
+in a browser as it is (`layz --design NAME --report` writes it again).
 
 A design's flow.py defines each step as a function without arguments or return value,
 decorated with ``@target``; the function names its own inputs (layout, stack, schematic) and
@@ -139,45 +145,78 @@ def run_targets(targets: dict[str, Callable[[], None]], record: Path | None = No
     return failed
 
 
-def main(argv: list[str]) -> int:
-    """`layz run FLOW [TARGET ...]`: FLOW is a flow.py, or the folder with it; TARGETs, the steps to
-    run (setup, the first, always), else all. The run is recorded in the flow's RESULTS folder
-    (else results/<the flow's folder>), run.json, and written as a report (report.html, report.md)
-    next to it."""
-    flow = Path(argv[0])
-    if flow.is_dir():
-        flow = flow / "flow.py"
-    if not flow.is_file():
-        raise SystemExit(f"no flow file {flow}")
-    found = load(flow)
-    log.info("flow", f"{flow}: {len(found)} targets: {', '.join(found)}")
-    only = None
-    if argv[1:]:
-        unknown = [n for n in argv[1:] if n not in found]
-        if unknown:
-            raise SystemExit(f"{flow}: no target {', '.join(unknown)} (its targets: {', '.join(found)})")
-        only = {next(iter(found)), *argv[1:]}  # the first (setup: the inputs) always
-        log.info("flow", f"running {', '.join(n for n in found if n in only)}; the others keep their last results")
-    # where the flow puts its results (its RESULTS, best set from its own place: then a run from
-    # anywhere writes to the same folder), else results/<the flow's folder> here
+DESIGNS = Path(__file__).resolve().parents[1] / "designs"  # the designs that come with layz
+
+
+def resolve(design: str) -> Path:
+    """A design's flow.py: ``design`` as a path (a flow.py, or the folder with one), else the folder
+    of that name under layz's designs/."""
+    for candidate in (Path(design), DESIGNS / design):
+        flow = candidate / "flow.py" if candidate.is_dir() else candidate
+        if flow.is_file() and flow.suffix == ".py":
+            return flow
+    known = sorted(p.name for p in DESIGNS.iterdir() if (p / "flow.py").is_file()) if DESIGNS.is_dir() else []
+    raise SystemExit(f"no design {design}: give a flow.py, the folder with one, or one of {', '.join(known)}")
+
+
+def results_of(found: dict[str, Callable[[], None]], flow: Path) -> Path:
+    """Where the flow puts its results: its RESULTS (best set from its own place, so that a run from
+    anywhere writes to the same folder), else results/<the flow's folder> here."""
     results = next(iter(found.values())).__globals__.get("RESULTS")
-    record = (Path(results) if results is not None else Path("results") / flow.resolve().parent.name) / "run.json"
+    return Path(results) if results is not None else Path("results") / flow.resolve().parent.name
+
+
+def run(flow: Path, start: str | None = None, stop: str | None = None) -> int:
+    """The flow's steps from ``start`` (the first: a new run; a later one: the last run resumed
+    there, setup, the first, run again for its inputs) to ``stop`` (the last), both included. The
+    run is recorded in the flow's results folder (``results_of``), run.json, and written as a report
+    (report.html, report.md) next to it."""
+    found = load(flow)
+    names = list(found)
+    log.info("flow", f"{flow}: {len(found)} steps: {', '.join(found)}")
+    for given in (start, stop):
+        if given is not None and given not in found:
+            raise SystemExit(f"{flow}: no step {given} (its steps: {', '.join(names)})")
+    first = names.index(start) if start else 0
+    last = names.index(stop) if stop else len(names) - 1
+    if first > last:
+        raise SystemExit(f"{flow}: --from {names[first]} comes after --to {names[last]} (the steps: {', '.join(names)})")
+    only = None if (first, last) == (0, len(names) - 1) else {names[0], *names[first : last + 1]}
+    record = results_of(found, flow) / "run.json"
     record.parent.mkdir(parents=True, exist_ok=True)
+    if only is not None:
+        kept = [n for n in names if n not in only]
+        if first > 0 and not record.exists():
+            log.warn("flow", f"no last run in {record.parent} to resume: the steps before {names[first]} have no results")
+        log.info("flow", f"running {', '.join(n for n in names if n in only)}; {', '.join(kept)} keep{'s' if len(kept) == 1 else ''} the last run's results")
     with open(record.parent / "run.log", "w") as f:
         log.FILE.update(file=f, lines=0)
         try:
             failed = run_targets(found, record, only)
         finally:
             log.FILE.update(file=None, lines=0)
-    run = json.loads(record.read_text()) if record.exists() else {"targets": []}
-    ran = [t for t in run["targets"] if only is None or t["name"] in only]
+    ran_record = json.loads(record.read_text()) if record.exists() else {"targets": []}
+    ran = [t for t in ran_record["targets"] if t and (only is None or t["name"] in only)]
     tally = {st: [t["name"] for t in ran if t["status"] == st] for st in ("errors", "warnings")}
     summary = f"stopped at {failed}" if failed else ("every step ran" if only is None else f"{', '.join(n for n in found if n in only)} ran") + "".join(f"; {', '.join(n)} with {st}" for st, n in tally.items() if n)
     (log.error if failed else log.warn if any(tally.values()) else log.info)("flow", f"{flow.resolve().parent.name}: {summary}; results in {record.parent}")
-    try:  # the run as a page to open from the file manager (layz.web.report)
-        from layz.web import report
+    report(flow, found)
+    return 1 if failed else 0
 
-        log.info("flow", f"report: {report.write(record.parent).resolve()}")
+
+def report(flow: Path, found: dict[str, Callable[[], None]] | None = None) -> int:
+    """The flow's last run written as its report (report.html, report.md, layz.report.run) next to its
+    run.json; 1 where it has no run yet or the page could not be written."""
+    found = found if found is not None else load(flow)
+    folder = results_of(found, flow)
+    if not (folder / "run.json").exists():
+        log.error("flow", f"{flow.resolve().parent.name} has no run yet in {folder}: layz --design {flow.resolve().parent.name}")
+        return 1
+    try:
+        from layz.report import run as page
+
+        log.info("flow", f"report: {page.write(folder).resolve()}")
     except Exception as e:  # noqa: BLE001 (the run is done; only its page is missing)
         log.warn("flow", f"no report page: {e}")
-    return 1 if failed else 0
+        return 1
+    return 0

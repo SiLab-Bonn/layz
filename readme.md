@@ -4,10 +4,12 @@ Layout tools for SiLab's FR4 PCBs, in-house RDL chips (maskless lithography) and
 that connect them, as one command line tool. Install: [docs/install.md](docs/install.md).
 
 ```
-layz run FLOW    a design's flow (its flow.py, or the folder with it): its targets, in order
-layz drc lvs FLOW    only those targets (setup first, always); the others keep their last results
-layz web         the runs' reports in a browser, on port 8003: http://HOST:8003/
-layz doctor      which external tools this machine has, then the tests
+layz --design DESIGN [--from STEP] [--to STEP]   run a design's flow: its steps in order; --from a
+                                                 later step resumes the last run there (setup, the
+                                                 inputs, first), --to stops after STEP
+layz --design DESIGN --view STEP                 a step's output in its tool (KLayout, KiCad, ParaView)
+layz --design DESIGN --report                    the last run's report, written again
+layz --doctor                                    which external tools this machine has, then the tests
 ```
 
 Everything else is layz's Python API, which a design's `flow.py` calls, one module per tool:
@@ -81,13 +83,13 @@ layz/
 │   ├── hyperlynx/        HyperLynx (runner/: scripts in HyperLynx's own Python)
 │   ├── pex/  field/      capacitance, fields (field/paraview/: scripts for pvpython)
 │   ├── svg/              GDS -> SVG (a utility)
-│   ├── web/              a run's report (report.py, drawing.py), layz web (server.py)
+│   ├── report/           a run's report (run.py, drawing.py, board.py, layout.py)
 │   └── cli.py, flow.py, doctor.py, stack.py, figures.py, solvers.py
 ├── tech/                 processes: stack file, DRC deck, notes
 │   ├── uni-bonn-rdl/
 │   └── multicb/          Multi-CB FR4 and flex buildups
 ├── designs/              real designs and their flows (ivtx_rdl: the obelix1 ladder)
-├── test/                 layz's tests and their small test designs (run by layz doctor)
+├── test/                 layz's tests and their small test designs (run by layz --doctor)
 ├── docs/                 install, stack file format, images
 ├── install.sh            install layz and its tools, per user, no sudo
 └── install/              system.sh (the system packages, once per machine, by an admin) and
@@ -102,13 +104,13 @@ the format is in [docs/stacks.md](docs/stacks.md).
 A design's whole flow, from DRC and LVS to SI and power, is the **targets** of its `flow.py`:
 each step a function decorated `@target`, without arguments or return value. A target takes the
 inputs it needs, runs a tool through layz's Python API, checks the results against the design's
-limits and plots them into its own output folder. `layz run` runs them in the file's order and
+limits and plots them into its own output folder. `layz --design` runs them in the file's order and
 stops at the first that fails:
 
 ```sh
 export MGLS_LICENSE_FILE=27504@nexus.physik.uni-bonn.de   # HyperLynx's license server
-layz run designs/ivtx_rdl                                 # its flow.py: every target, in order
-layz run path/to/flow.py                                  # a flow file elsewhere
+layz --design ivtx_rdl                                 # its flow.py: every target, in order
+layz --design path/to/flow.py                                  # a flow file elsewhere
 ```
 
 The first target, `setup`, names the inputs (as globals the later targets read): the layout (a
@@ -143,13 +145,13 @@ def drc():
 
 [designs/ivtx_flex/flow.py](designs/ivtx_flex/flow.py) is the same for a KiCad board.
 
-## The log, the report, and `layz web`
+## The log and the report
 
 While a flow runs, every line of every tool it calls comes to the terminal, one line each with
 its time, level and the tool that said it (`layz.log`):
 
 ```
-13:41:04 INFO  [flow]       [2/5] drc: The route against the Uni Bonn RDL rules (geometry suite).
+13:41:04 INFO  [flow]       drc: The route against the Uni Bonn RDL rules (geometry suite).
 13:41:04 INFO  [gdscheck]   [RDL.M1.width] Checking min_width >= 10.00 µm on layer M1 (1/0)
 13:41:04 ERROR [gdscheck]   Status: FAIL (2 violation(s))
 13:41:50 WARN  [fastercap]  dummy dielectric-dielectric interface found in the input file, skipping
@@ -160,7 +162,7 @@ tool's own where it tags its lines, else read from the words. The run is recorde
 `results/<design>/`: `run.json` (each target's status, time, error, and the inputs `setup`
 named) and `run.log` (the log).
 
-At its end every `layz run` writes the run's report next to them, in the format FRIDA's flows
+At its end every `layz --design` writes the run's report next to them, in the format FRIDA's flows
 write theirs (`layz.visual.page`), its path the run's last line:
 
 * `report.html`: one page that needs nothing else (no script, nothing fetched, the browser's own
@@ -187,9 +189,6 @@ row, its tables at the left and what it made at the right (one column on a narro
 
 The page prints from the browser as A4 sheets on their side, in the same two columns.
 
-`layz web`, from the repo, serves `results/` on port 8003 for a machine that cannot open the
-files themselves (on juno, `http://juno.physik.uni-bonn.de:8003/`): its first page lists the runs,
-each a link to its `report.html`.
 
 ## The API
 
@@ -399,8 +398,8 @@ the GDS top view (`flip_y=False` keeps it raw). Every zone, via and pad gets its
 the GDS's net labels (the same labels `layz.lvs` reads): a net without one stops it, as does a
 net with two names (a short) or a net label on no copper.
 
-## layz doctor
+## layz --doctor
 
 ```sh
-layz doctor                                               # which tools are installed, then the tests
+layz --doctor                                             # which tools are installed, then the tests
 ```

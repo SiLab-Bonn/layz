@@ -19,7 +19,7 @@ the same records, in the same order and number format.
     hyp(PCB, OUT, stack=None, refill=True, traces="auto", trace_max_width=0.08)
     hyp(EXPORTED_HYP, OUT, stack=None, refill=False, traces="auto", trace_max_width=0.08)  (pours -> traces only)
 
-Running HyperLynx on the result: a flow's targets (`layz run`, layz.hyperlynx.run).
+Running HyperLynx on the result: a flow's targets (`layz --design`, layz.hyperlynx.run).
 
 Signal routes drawn as polygons (every GDS route, and KiCad zones made from them) become pours,
 which HyperLynx BoardSim cannot model as transmission lines (no length, loss or crosstalk). With

@@ -9,7 +9,7 @@
 #     sudo install/system.sh
 # Then, into your home and this repo: layz itself (install/layz.sh), layz's own KiCad 10
 # (install/kicad.sh), FasterCap (install/fastercap.sh), gdscheck (install/gdscheck.sh), ParaView
-# (install/paraview.sh), and `layz doctor` with layz's tests. Each step also runs on its own.
+# (install/paraview.sh), and `layz --doctor` with layz's tests. Each step also runs on its own.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/install/lib.sh"
@@ -42,6 +42,6 @@ step gdscheck.sh
 step paraview.sh
 
 echo
-echo "=== layz doctor"
-"$LAYZ_ENV/bin/layz" doctor || echo "(layz doctor reports something missing above)"
+echo "=== layz --doctor"
+"$LAYZ_ENV/bin/layz" --doctor || echo "(layz --doctor reports something missing above)"
 onpath_done

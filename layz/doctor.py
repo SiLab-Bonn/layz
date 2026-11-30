@@ -1,6 +1,6 @@
-"""`layz doctor`: check that this machine has what layz needs, then run layz's tests.
+"""`layz --doctor`: check that this machine has what layz needs, then run layz's tests.
 
-    layz doctor            the tools, then the test suite (about 40 s)
+    layz --doctor          the tools, then the test suite (about 40 s)
 
 One line per tool: ok, !! (required and missing, with how to get it), -- (optional, or not
 available). The tests that need a missing tool are skipped.
@@ -91,7 +91,7 @@ def run_tests() -> tuple[int, str]:
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
-    ap = argparse.ArgumentParser(prog="layz doctor", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="layz --doctor", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--quick", action="store_true", help="check the tools only, without the tests")
     a = ap.parse_args(argv or [])
     width = max(60, shutil.get_terminal_size((100, 20)).columns)
@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     def say(line: str) -> None:
         print(line if len(line) <= width else line[: width - 1] + "…")
 
-    say(f"layz doctor: {_os_name()}, Python {sys.version.split()[0]} in {_short(os.path.dirname(os.path.dirname(sys.executable)))}")
+    say(f"layz --doctor: {_os_name()}, Python {sys.version.split()[0]} in {_short(os.path.dirname(os.path.dirname(sys.executable)))}")
     missing = 0
     for what, checks, required, needed, get in CHECKS:
         results = [_check(kind, name) for kind, name in checks]

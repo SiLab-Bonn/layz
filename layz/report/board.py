@@ -1,6 +1,6 @@
 """A board read from its .hyp into plain data (mm, Y up): its outline, stackup, copper per net and
 layer, traces, vias, pins, and its counts (trace widths, via sizes and spans, layers, thickness,
-size); for a run's report (layz.web.report) and the voltage-drop map (layz.hyperlynx.drop)."""
+size); for a run's report (layz.report.run) and the voltage-drop map (layz.hyperlynx.drop)."""
 
 from __future__ import annotations
 

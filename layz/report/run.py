@@ -23,7 +23,7 @@ from layz.visual import layout as corelayout
 from layz.visual import page as corereport
 from layz.visual.page import Drawing, Report, Status, Step
 from layz.visual.table import Table
-from layz.web import drawing
+from layz.report import drawing
 
 STATUS = {"ok": Status.OK, "warnings": Status.WARNINGS, "errors": Status.ERRORS, "failed": Status.FAILED, "skipped": Status.SKIPPED, "pending": Status.NOT_RUN}
 MOST_ROWS = 60  # a longer table: a check's cut to this many rows, a listing (no pass, no finding) left to its file
@@ -92,12 +92,12 @@ def build(folder: Path) -> Report:
 
 
 def _layouts(run: dict) -> tuple[dict | None, dict | None]:
-    """The run's layouts, read: its input where that is a GDS on a stack (layz.web.layout.gds),
-    and the board HyperLynx simulates (layz.web.board.read of its .hyp); None where there is none.
-    Each with ``drawn``: its shapes for the drawings (layz.web.drawing.board)."""
+    """The run's layouts, read: its input where that is a GDS on a stack (layz.report.layout.gds),
+    and the board HyperLynx simulates (layz.report.board.read of its .hyp); None where there is none.
+    Each with ``drawn``: its shapes for the drawings (layz.report.drawing.board)."""
     from layz import log
-    from layz.web import board as boardfile
-    from layz.web import layout as draw
+    from layz.report import board as boardfile
+    from layz.report import layout as draw
 
     inputs = run.get("inputs", {})
     lay, hyp = Path(inputs.get("layout") or ""), Path(run.get("board") or inputs.get("board") or "")
@@ -157,9 +157,9 @@ def _stack(b: dict) -> Table:
 
 
 def _facts(b: dict, run: dict) -> Table:
-    """The board's facts (layz.web.facts), with the run's stack and GDS."""
+    """The board's facts (layz.report.facts), with the run's stack and GDS."""
     from layz import stack as stackfile
-    from layz.web import facts
+    from layz.report import facts
 
     inputs = run.get("inputs", {})
     try:
@@ -201,11 +201,11 @@ def _inputs(run: dict, folder: Path) -> Table:
 def _kicad(src: Path, folder: Path, kind: str) -> list[Drawing]:
     """KiCad's drawings of a schematic's sheets or of a board, light and dark (made with kicad-cli
     into the run's web/ folder, kept there)."""
-    from layz.web import layout as draw
+    from layz.report import layout as draw
 
     if not src.is_file():
         return []
-    pages = draw.drawings(src, folder / "web" / kind)
+    pages = draw.drawings(src, folder / "kicad" / kind)
     made = []
     for i, light in enumerate(pages["light"]):
         dark = pages["dark"][i] if i < len(pages["dark"]) else None
@@ -217,7 +217,7 @@ def _kicad(src: Path, folder: Path, kind: str) -> list[Drawing]:
 def _schematic(run: dict, folder: Path, tables: list[Table]) -> list[Drawing]:
     """The schematic the setup named (else the one beside a KiCad board): KiCad's drawing of each
     sheet; a netlist's nets as a table."""
-    from layz.web import layout as draw
+    from layz.report import layout as draw
 
     inputs = run.get("inputs", {})
     lay = Path(inputs.get("layout") or "")

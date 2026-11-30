@@ -21,4 +21,4 @@ else
 fi
 onpath_link "$bin/gdscheck" gdscheck
 onpath_done
-echo "check with: layz doctor"
+echo "check with: layz --doctor"

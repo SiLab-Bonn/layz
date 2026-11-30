@@ -47,4 +47,4 @@ esac
 
 pv="$(command -v pvpython || echo "$(onpath_dir)/pvpython")"
 "$pv" --version 2>/dev/null | head -1 || die "pvpython does not run: $pv"
-echo "check with: layz doctor"
+echo "check with: layz --doctor"
