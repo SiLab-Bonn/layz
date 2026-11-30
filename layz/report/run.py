@@ -19,11 +19,11 @@ import os
 from pathlib import Path
 
 from layz import figures
+from layz.report import drawing
 from layz.visual import layout as corelayout
 from layz.visual import page as corereport
 from layz.visual.page import Drawing, Report, Status, Step
 from layz.visual.table import Table
-from layz.report import drawing
 
 STATUS = {"ok": Status.OK, "warnings": Status.WARNINGS, "errors": Status.ERRORS, "failed": Status.FAILED, "skipped": Status.SKIPPED, "pending": Status.NOT_RUN}
 MOST_ROWS = 60  # a longer table: a check's cut to this many rows, a listing (no pass, no finding) left to its file

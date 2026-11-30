@@ -708,8 +708,8 @@ def test_report_of_a_run(tmp_path):
 def test_report_table_parts():
     """A table wider than the page's left column: in parts as wide as each other, each with the
     column that names its rows and the verdict that colours them; a narrow one as it is."""
-    from layz.visual.table import Table
     from layz.report import run as report
+    from layz.visual.table import Table
 
     narrow = Table(["rule", "violations", "pass"], [{"rule": "RDL.M1.width", "violations": 0, "pass": True}])
     assert report._fitted(narrow) == [narrow]
@@ -724,8 +724,8 @@ def test_marks_carry_the_keys_their_rows_pick_them_by():
     for and, where a table lists the findings one by one, each finding's own text; KiCad's parity
     findings are named as their table names them."""
     from layz.lvs import run as lvs_run
-    from layz.visual.layout import Geometry
     from layz.report import drawing
+    from layz.visual.layout import Geometry
 
     board = drawing.Board(Geometry({"M1": [[[(0.0, 0.0), (0.0, 10.0), (100.0, 10.0), (100.0, 0.0)]]]}, (0.0, 0.0, 100.0, 10.0)), {"M1": (0.0, 0.035)}, 1.0, {"M1": "F.Cu"})
     boxes = [{"rule": "open", "what": "A is split", "box": [12.0, 5.0, 12.0, 5.0]}, {"rule": "short", "what": "B and C are one net", "box": [12.05, 5.0, 12.05, 5.0]}, {"rule": "open", "what": "A is split", "box": [60.0, 5.0, 60.0, 5.0]}, {"rule": "open", "what": "D is split", "box": [90.0, 2.0, 91.0, 3.0]}]
@@ -750,8 +750,8 @@ def test_maps_inside_the_copper(tmp_path):
     from shapely.geometry import Polygon, box
 
     from layz.hyperlynx import plots
-    from layz.visual import Figure, axes
     from layz.report import board as boardfile
+    from layz.visual import Figure, axes
 
     run = tmp_path / "supply"
     (run / "board").mkdir(parents=True)
@@ -797,9 +797,9 @@ def test_kicad_drawings_and_theme(tmp_path):
     """KiCad's drawing in a page: the light export, the dark one where the page's scheme is dark
     (without one: the light one on a white ground); a board's theme: its copper from the bottom
     up in the colours of the report's own layout drawings."""
+    from layz.report import drawing, layout
     from layz.visual import palette
     from layz.visual.palette import Scheme
-    from layz.report import drawing, layout
 
     light, dark = tmp_path / "light.svg", tmp_path / "dark.svg"
     light.write_text('<svg xmlns="http://www.w3.org/2000/svg"><!-- light --></svg>')
