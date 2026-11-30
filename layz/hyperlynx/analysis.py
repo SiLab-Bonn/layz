@@ -107,6 +107,32 @@ def dc_table(supply: Path, ret: Path | None, *, out: Path | None) -> list[dict]:
     return table(f"DC per net ({supply.name}{' + ' + ret.name if ret is not None else ''})", rows, out)
 
 
+def dc_loss(supply: Path, *, out: Path | None) -> list[dict]:
+    """The power lost in the copper (the RDL's, a board's) per net of a DC run, and in all (the last
+    row): on a supply net its sinks' currents times their drop below the VRM's voltage, on a return
+    net times their rise above its 0 V. With one VRM per net (its pins at one voltage) that is the
+    net's whole I²R loss: the power its VRM sends in less what its sinks take out (Kirchhoff's
+    current law), exact where the loss map (layz.hyperlynx.plots) counts edge cells whole. Beside
+    it the share of the power its rail's VRM delivers (V x I), in all of every rail's."""
+    ports = plots._rows(supply / "ports.csv")
+    vrms = json.loads((supply / "vrms.json").read_text())
+    solved = set(json.loads((supply / "summary.json").read_text())["nets"])
+    volts = {v["power_net"]: v["voltage"] for v in vrms}
+    rail = {v["ref_net"]: v["voltage"] for v in vrms if v["power_net"] in solved and v["ref_net"]}  # a return: its supply's voltage
+    vrm_pins = {p for v in vrms for p in v["power_pins"] + v["ref_pins"]}
+    rows = []
+    for net in sorted(solved) + sorted(rail):
+        sinks = [p for p in ports if p["net"] == net and p["pin"] not in vrm_pins]
+        current = sum(abs(float(p["current_A"])) for p in sinks)
+        lost = sum(abs(float(p["current_A"])) * ((volts[net] - float(p["voltage_V"])) if net in volts else float(p["voltage_V"])) for p in sinks)
+        delivered = volts.get(net, rail.get(net, 0.0)) * current
+        rows.append({"net": net, "kind": "return" if net in rail else "supply", "current_A": current, "loss_mW": lost * 1e3, "loss_pct": 100 * lost / delivered if delivered else float("nan")})
+    delivered = sum(volts[r["net"]] * r["current_A"] for r in rows if r["kind"] == "supply")
+    lost = sum(r["loss_mW"] for r in rows) / 1e3
+    rows.append({"net": "total", "kind": "", "current_A": sum(r["current_A"] for r in rows if r["kind"] == "supply"), "loss_mW": lost * 1e3, "loss_pct": 100 * lost / delivered if delivered else float("nan")})
+    return table(f"Power lost in the copper ({supply.name}): {lost * 1e3:.4g} mW of {delivered:.4g} W delivered", rows, out)
+
+
 def current_density(runs: list[Path], *, max_density: float, out: Path | None) -> list[dict]:
     """Per DC run (side: the supply run, the return run) and layer: the highest current density
     (A/mm²) in the copper, where, the drop per length it causes (mV/mm), and the share of the

@@ -446,6 +446,11 @@ def test_hyperlynx_analysis(tmp_path):
     (row,) = analysis.dc_drop(dc, out=tmp_path / "dc.csv")
     assert abs(row["drop_mV"] - 100) < 1e-6 and abs(row["return_rise_mV"] - 50) < 1e-6
     assert "pass" not in row and row["current_A"] >= 0 and (tmp_path / "dc.csv").exists()
+    # the copper's loss: the supply's sink 1 A at 100 mV below the VRM, the return's 1 A at 50 mV
+    supply, ret, total = analysis.dc_loss(dc, out=tmp_path / "loss.csv")
+    assert (supply["net"], ret["net"], total["net"]) == ("/V", "/G", "total") and ret["kind"] == "return"
+    assert supply["loss_mW"] == pytest.approx(100) and ret["loss_mW"] == pytest.approx(50) and total["loss_mW"] == pytest.approx(150)
+    assert total["loss_pct"] == pytest.approx(5) and supply["loss_pct"] == pytest.approx(100 / 30)
     (eye,) = analysis.eyes([si], min_height=0.2, min_width_ui=0.7, at=None, skip_ui=4, centre_window=0.05, edge_levels=(0.2, 0.8), out=tmp_path / "eyes.csv")
     assert eye["height_mV"] > 700 and eye["width_ui"] > 0.9 and eye["pass"]
     assert 0 < eye["rise_ps"] <= 50 and 0 < eye["fall_ps"] <= 50  # one 50 ps sample per edge

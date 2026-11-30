@@ -124,6 +124,9 @@ def power_integrity():
     analysis.dc_drop(supply, out=out / "dc_drop.csv")
     analysis.dc_table(supply, ret, out=out / "dc_table.csv")
 
+    # the power the copper loses, per net and in all (its sinks' currents times their drop or rise)
+    analysis.dc_loss(supply, out=out / "dc_loss.csv")
+
     # current density in the copper, and the drop per mm it causes, against 15 A/mm² (the limit
     # set in HyperLynx: a PCB value; thin aluminium takes some 1000 A/mm², to agree on)
     analysis.current_density([supply, ret], max_density=1.5e7, out=out / "current_density.csv")

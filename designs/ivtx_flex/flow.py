@@ -97,6 +97,9 @@ def power_integrity():
     ret = run.dc(BOARD, out / "return", license="HyperLynx SI/PI", nets=["+3V0"], include_ref=True, vrms={"+3V0": {"voltage": 3.0, "pins": ["J1.2", "J1.4", "J1.6", "J1.8", "J1.10"], "ref": ["J1.9"]}}, sinks={"+3V0": {"pins": ["iVTX1.1"], "resistance": 1e6}}, vrm_references={}, sink_currents={}, max_voltage_drop=5.0, max_current_density=1.5e7, max_via_current=1.0, return_from=supply / "ports.csv", return_vrm_type="simple", return_sink_resistance=1e6)
     analysis.dc_drop(supply, out=out / "dc_drop.csv")
     analysis.dc_table(supply, ret, out=out / "dc_table.csv")
+
+    # the power the copper loses, per net and in all (its sinks' currents times their drop or rise)
+    analysis.dc_loss(supply, out=out / "dc_loss.csv")
     analysis.current_density([supply, ret], max_density=1.5e7, out=out / "current_density.csv")
 
     # every pin's current and voltage, and the resistance from the VRM to each sink pin
