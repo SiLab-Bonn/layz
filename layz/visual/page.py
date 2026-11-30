@@ -364,6 +364,17 @@ def _row_html(step: Step, place: str) -> str:
     def one(index: int, item: Shown) -> str:
         if isinstance(item, Plot):
             return maps_html(item, f"{place}-{index}")
+        if isinstance(item, Figure) and item.switched:  # a panel at a time, each its own plot
+            return layout.views(
+                f"{place}-{index}-panels",
+                [
+                    (
+                        panel.title or panel.y_label,
+                        maps_html(replace(panel, title=item.title), f"{place}-{index}-{number}"),
+                    )
+                    for number, panel in enumerate(item.panels)
+                ],
+            )
         if isinstance(item, Figure):
             return svg.svg(item, standalone=False, ident=f"{place}-{index}")
         if isinstance(item, Drawing):

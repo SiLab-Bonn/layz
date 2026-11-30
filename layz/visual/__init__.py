@@ -259,7 +259,9 @@ class Figure:
     """Several plots as one figure's panels, in a grid ``columns`` wide, row by row (one column: one
     above another, as a waveform's aggressors over its victim): sharing x (one x axis under the last
     row, every panel over one range) or y (one y axis at the first column) where they are the same
-    quantity. Its title stands over the panels, each panel's own over it."""
+    quantity. Its title stands over the panels, each panel's own over it. ``switched``: a page
+    shows one panel at a time behind a switch, each a plot of its own under the figure's title (a
+    TDR's impedance, reflection and voltage; an eye's waveforms); on paper and in Markdown, all."""
 
     name: str
     title: str
@@ -267,6 +269,7 @@ class Figure:
     columns: int = 1
     share_x: bool = False
     share_y: bool = False
+    switched: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -276,6 +279,7 @@ class Figure:
             "columns": self.columns,
             "share_x": self.share_x,
             "share_y": self.share_y,
+            **({"switched": True} if self.switched else {}),
         }
 
     @classmethod
@@ -287,6 +291,7 @@ class Figure:
             columns=spec.get("columns", 1),
             share_x=spec.get("share_x", False),
             share_y=spec.get("share_y", False),
+            switched=spec.get("switched", False),
         )
 
 
