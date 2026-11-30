@@ -28,7 +28,7 @@ functions with one flat script of commands.
 The RDL's flow, beginning (Tcl; the Python file is the same lines as calls):
 
 ```tcl
-# iVTX RDL ladder (Andreas Ulm): layz --design designs/ivtx_rdl/flow.tcl
+# iVTX RDL ladder (Andreas Ulm): layz --run designs/ivtx_rdl/flow.tcl
 set_results     -dir ../../results/ivtx_rdl
 copy_inputs     -from /users/aulm/ivtx/RDL -files {obelix1_ivtx_ladder_v2.gds obelix1_ivtx_ladder_v2.kicad_sch}
 read_layout     -gds obelix1_ivtx_ladder_v2.gds -stack uni-bonn-rdl

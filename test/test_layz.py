@@ -26,7 +26,7 @@ needs_fastercap = pytest.mark.skipif(not HAVE_FASTERCAP, reason="FasterCap not o
 def test_cli_lists_commands(capsys):
     assert cli.main(["--help"]) == 0
     out = capsys.readouterr().out
-    assert "layz --design FLOW" in out and "layz --doctor" in out and "--view STEP" in out
+    assert "layz --run FLOW" in out and "layz --report FLOW" in out and "layz --view FLOW [--step STEP]" in out and "layz --doctor" in out
     with pytest.raises(SystemExit) as refused:  # no other commands
         cli.main(["drc"])
     assert refused.value.code == 2
@@ -524,9 +524,12 @@ def test_flow_targets(tmp_path, capsys, monkeypatch):
     assert targets.run(flow) == 1  # every target in order, stopping at the failing third
     assert (tmp_path / "flow.py.out").read_text() == "first second" and not (tmp_path / "flow.py.4").exists()
     assert "first, second, third, fourth" in capsys.readouterr().out
-    assert cli.main(["--design", str(flow)]) == 1  # the path to the flow.py
+    assert cli.main(["--run", str(flow)]) == 1  # the path to the flow.py
     with pytest.raises(SystemExit):  # not its folder
-        cli.main(["--design", str(tmp_path)])
+        cli.main(["--run", str(tmp_path)])
+    with pytest.raises(SystemExit):  # --from and --to go with --run
+        cli.main(["--report", str(flow), "--to", "second"])
+    assert targets.furthest(flow) == "second"  # what --view shows without --step: the last step that completed
     import json
 
     run = json.loads((tmp_path / "results" / tmp_path.name / "run.json").read_text())

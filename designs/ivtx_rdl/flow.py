@@ -1,7 +1,7 @@
 # iVTX RDL ladder (obelix1 chips on the Uni Bonn RDL, Andreas Ulm): the full flow, from the
 # GDS's design rules and connectivity to SI and power.
 #
-#   layz --design designs/ivtx_rdl/flow.py          (the HyperLynx steps: on juno or jupiter)
+#   layz --run designs/ivtx_rdl/flow.py             (the HyperLynx steps: on juno or jupiter)
 #
 # The steps run in this file's order. setup copies the inputs and says where the run goes; each
 # step after it names everything it uses itself (its paths, pins, models, every setting:

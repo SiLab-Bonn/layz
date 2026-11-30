@@ -1,20 +1,20 @@
-"""`layz --design FLOW`: a design's flow, its @target functions (its steps) run in order. FLOW is
-the path to its flow.py.
+"""`layz --run FLOW`: a design's flow, its @target functions (its steps) run in order. FLOW is the
+path to its flow.py.
 
-    layz --design designs/ivtx_rdl/flow.py                    every step: a new run
-    layz --design designs/ivtx_rdl/flow.py --to lvs           from the first step to lvs
-    layz --design designs/ivtx_rdl/flow.py --from dc          the last run resumed at dc: setup (the
+    layz --run designs/ivtx_rdl/flow.py                       every step: a new run
+    layz --run designs/ivtx_rdl/flow.py --to lvs              from the first step to lvs
+    layz --run designs/ivtx_rdl/flow.py --from dc             the last run resumed at dc: setup (the
                                                               inputs) again, then dc to the last
                                                               step; the steps before dc keep what
                                                               the last run recorded of them
-    layz --design designs/ivtx_rdl/flow.py --from drc --to lvs   drc to lvs, the others as the last
-                                                                 run left them
+    layz --run designs/ivtx_rdl/flow.py --from drc --to lvs   drc to lvs, the others as the last
+                                                              run left them
 
 --from and --to name a step (a target); --to is optional (the last step). From a step after the
 first, the run resumes the last one: where it stopped or failed, give that step.
 
 At the end, the run's report is written next to its run.json (report.html, report.md): open the
-page in a browser as it is (`layz --design FLOW --report` writes it again).
+page in a browser as it is (`layz --report FLOW` writes it again).
 
 A design's flow.py has no module-level names: each step is a function without arguments,
 decorated with ``@target``, that names everything it uses itself (its paths, pins, models,
@@ -192,6 +192,18 @@ def remember(flow: Path, folder: Path) -> None:
     INDEX.write_text(json.dumps(runs, indent=1))
 
 
+def furthest(flow: Path) -> str:
+    """The furthest step (in the flow's order) its last run completed (ok, warnings or errors): what
+    `layz --view FLOW` shows without --step."""
+    found = load(flow)
+    record = results_of(found, flow) / "run.json"
+    done = {t["name"] for t in json.loads(record.read_text()).get("targets", []) if t and t.get("status") in ("ok", "warnings", "errors")} if record.exists() else set()
+    finished = [n for n in found if n in done]
+    if not finished:
+        raise SystemExit(f"{flow}: its last run completed no step yet: layz --run {flow}")
+    return finished[-1]
+
+
 def default_results(flow: Path | None) -> Path:
     """Where a run goes when its setup returns no results folder: results/<the flow's folder> here."""
     return Path("results") / (flow.resolve().parent.name if flow is not None else "flow")
@@ -209,7 +221,7 @@ def results_of(found: dict[str, Callable[[], dict | None]], flow: Path) -> Path:
         return Path(folder)
     if (default_results(flow) / "run.json").exists():
         return default_results(flow)
-    raise SystemExit(f"{flow} has not run yet: layz --design {flow}")
+    raise SystemExit(f"{flow} has not run yet: layz --run {flow}")
 
 
 def run(flow: Path, start: str | None = None, stop: str | None = None) -> int:
@@ -262,7 +274,7 @@ def report(flow: Path, found: dict[str, Callable[[], None]] | None = None) -> in
     found = found if found is not None else load(flow)
     folder = results_of(found, flow)
     if not (folder / "run.json").exists():
-        log.error("flow", f"{flow.resolve().parent.name} has no run yet in {folder}: layz --design {flow.resolve().parent.name}")
+        log.error("flow", f"{flow.resolve().parent.name} has no run yet in {folder}: layz --run {flow}")
         return 1
     try:
         from layz.report import run as page

@@ -4,13 +4,15 @@ Layout tools for SiLab's FR4 PCBs, in-house RDL chips (maskless lithography) and
 that connect them, as one command line tool. Install: [docs/install.md](docs/install.md).
 
 ```
-layz --design FLOW [--from STEP] [--to STEP]   run a design's flow (FLOW: the path to its flow.py):
-                                               its steps in order; --from a later step resumes the
-                                               last run there (setup, the inputs, first), --to
-                                               stops after STEP
-layz --design FLOW --view STEP                 a step's output in its tool (KLayout, KiCad, ParaView)
-layz --design FLOW --report                    the last run's report, written again
-layz --doctor                                  which external tools this machine has, then the tests
+layz --run FLOW [--from STEP] [--to STEP]   run a design's flow (FLOW: the path to its flow.py):
+                                            its steps in order; --from a later step resumes the
+                                            last run there (setup, the inputs, first), --to stops
+                                            after STEP
+layz --report FLOW                          the last run's report, written again
+layz --view FLOW [--step STEP]              a step's output in its tool (KLayout, KiCad, ParaView);
+                                            without --step, the furthest step the last run completed
+layz --doctor                               the external tools, whether this terminal has a display
+                                            (none over a plain ssh login), then the tests
 ```
 
 Everything else is layz's Python API, which a design's `flow.py` calls, one module per tool:
@@ -106,12 +108,12 @@ A design's whole flow, from DRC and LVS to SI and power, is the **targets** of i
 each step a function decorated `@target`, without arguments. The file has no module-level names:
 each target names everything it uses itself (paths, pins, models, limits), even where that
 repeats another, runs a tool through layz's Python API, checks the results against the design's
-limits and plots them into its own output folder. `layz --design` runs them in the file's order and
+limits and plots them into its own output folder. `layz --run` runs them in the file's order and
 stops at the first that fails:
 
 ```sh
 export MGLS_LICENSE_FILE=27504@nexus.physik.uni-bonn.de   # HyperLynx's license server
-layz --design designs/ivtx_rdl/flow.py                  # every target, in order, from any folder
+layz --run designs/ivtx_rdl/flow.py                     # every target, in order, from any folder
 ```
 
 The first target, `setup`, says where the run goes and names the inputs, by returning them: the
@@ -167,7 +169,7 @@ tool's own where it tags its lines, else read from the words. The run is recorde
 `results/<design>/`: `run.json` (each target's status, time, error, and the inputs `setup`
 named) and `run.log` (the log).
 
-At its end every `layz --design` writes the run's report next to them, in the format FRIDA's flows
+At its end every `layz --run` writes the run's report next to them, in the format FRIDA's flows
 write theirs (`layz.visual.page`), its path the run's last line:
 
 * `report.html`: one page that needs nothing else (no script, nothing fetched, the browser's own

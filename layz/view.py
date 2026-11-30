@@ -1,4 +1,4 @@
-"""`layz --design FLOW.py --view STEP`: a step's output opened in the tool that shows it.
+"""`layz --view FLOW [--step STEP]`: a step's output opened in the tool that shows it.
 
 What a step made is found by its files (in RESULTS/<step>/, and the run's inputs for setup):
 
@@ -107,7 +107,7 @@ def view(flow: Path, step: str) -> int:
     results = results_of(found, flow)
     record = results / "run.json"
     if not record.exists():
-        log.error("view", f"{flow} has no run yet in {results}: layz --design {flow}")
+        log.error("view", f"{flow} has no run yet in {results}: layz --run {flow}")
         return 1
     run = json.loads(record.read_text())
     done = {t["name"]: t for t in run.get("targets", []) if t}

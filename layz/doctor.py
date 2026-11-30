@@ -66,6 +66,21 @@ def _check(kind: str, name: str) -> tuple[bool, str]:
     return (path is not None), (_short(path) if path else "not on PATH")
 
 
+def _display() -> tuple[bool, str]:
+    """Whether this terminal can show a window (what `layz --view` opens), and how it knows: a
+    desktop's DISPLAY or WAYLAND_DISPLAY, one forwarded over ssh (ssh -X), or none (a plain ssh
+    login: a warning)."""
+    if sys.platform == "darwin":
+        return True, "macOS"
+    shown = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
+    over_ssh = bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
+    if shown:
+        return True, f"{shown}" + (" (forwarded over ssh)" if over_ssh else "")
+    if over_ssh:
+        return False, "none: this ssh login forwards no display; --view needs one (ssh -X, or a desktop)"
+    return False, "none (DISPLAY is not set): --view needs one"
+
+
 def _os_name() -> str:
     try:
         return next(line.split("=", 1)[1].strip().strip('"') for line in open("/etc/os-release") if line.startswith("PRETTY_NAME="))
@@ -111,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
             say(f"  !!  {what:<15} missing ({needed}): {get}")
         else:
             say(f"  --  {what:<15} optional ({needed}): {get}")
+    shown, how = _display()  # not required: runs need none, only --view
+    say(f"  {'ok' if shown else '!!'}  {'display':<15} {how}")
     status = 0
     if not a.quick:
         status, summary = run_tests()

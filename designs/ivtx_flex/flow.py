@@ -1,7 +1,7 @@
 # iVTX flex (Andreas Ulm): the 45 cm flex cable from the RDL ladder (iVTX1) to the DAQ's
 # connector (J1). The full flow, from KiCad's DRC and schematic parity to SI and power.
 #
-#   layz --design designs/ivtx_flex/flow.py         (the HyperLynx steps: on juno or jupiter)
+#   layz --run designs/ivtx_flex/flow.py            (the HyperLynx steps: on juno or jupiter)
 #
 # The steps run in this file's order. setup copies the inputs (Andreas' KiCad board and schematic,
 # from /users/aulm/ivtx/Flex on every run) and says where the run goes; each step after it names

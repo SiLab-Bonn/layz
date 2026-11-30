@@ -1,12 +1,15 @@
 """layz: layout tools for SiLab's FR4 PCBs, RDL chips and flex PCBs.
 
-    layz --design FLOW [--from STEP] [--to STEP]   run a design's flow, from its first step (a new
-                                                   run) or from STEP (the last run resumed there),
-                                                   to its last step or to STEP
-    layz --design FLOW --view STEP                 a step's output in its tool (KLayout, KiCad,
-                                                   ParaView), once the tool and a display are found
-    layz --design FLOW --report                    the last run's report, written again
-    layz --doctor                                  which external tools this machine has, then the tests
+    layz --run FLOW [--from STEP] [--to STEP]   run a design's flow, from its first step (a new run)
+                                                or from STEP (the last run resumed there), to its
+                                                last step or to STEP
+    layz --report FLOW                          the last run's report, written again
+    layz --view FLOW [--step STEP]              a step's output in its tool (KLayout, KiCad,
+                                                ParaView), once the tool and a display are found;
+                                                without --step, the furthest step the last run
+                                                completed
+    layz --doctor                               the external tools this machine has, whether this
+                                                terminal has a display, then the tests
 
 FLOW is the path to a design's flow.py (designs/ivtx_rdl/flow.py). A flow.py's setup names its
 layout (GDS or KiCad board), stack, schematic and where its results go, and its steps run in order
@@ -41,12 +44,14 @@ def parser():
     import argparse
 
     parser = argparse.ArgumentParser(prog="layz", description=__doc__.split("\n", 1)[0], usage=__doc__.split("\n\n")[1])
-    parser.add_argument("--design", metavar="FLOW", help="the path to a design's flow.py")
-    parser.add_argument("--from", dest="start", metavar="STEP", help="the first step to run (a later one resumes the last run)")
-    parser.add_argument("--to", dest="stop", metavar="STEP", help="the last step to run (default: the flow's last)")
-    parser.add_argument("--view", metavar="STEP", help="open a step's output in its tool")
-    parser.add_argument("--report", action="store_true", help="write the last run's report again")
-    parser.add_argument("--doctor", action="store_true", help="which external tools this machine has, then the tests")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--run", metavar="FLOW", help="run the flow (the path to a design's flow.py)")
+    actions.add_argument("--report", metavar="FLOW", help="write the flow's last run's report again")
+    actions.add_argument("--view", metavar="FLOW", help="open a step's output of the flow's last run in its tool")
+    actions.add_argument("--doctor", action="store_true", help="the external tools, the display, then the tests")
+    parser.add_argument("--from", dest="start", metavar="STEP", help="--run: the first step to run (a later one resumes the last run)")
+    parser.add_argument("--to", dest="stop", metavar="STEP", help="--run: the last step to run (default: the flow's last)")
+    parser.add_argument("--step", metavar="STEP", help="--view: the step to show (default: the furthest the last run completed)")
     parser.add_argument("-V", "--version", action="store_true", help="layz's version")
     return parser
 
@@ -66,21 +71,23 @@ def main(argv: list[str] | None = None) -> int:
         from layz import doctor
 
         return doctor.main([]) or 0
-    if args.design is None:
+    if args.run is None and args.report is None and args.view is None:
         print(__doc__.strip())
         return 2
+    if (args.start or args.stop) and args.run is None:
+        raise SystemExit("--from and --to go with --run")
+    if args.step and args.view is None:
+        raise SystemExit("--step goes with --view")
     from layz import flow
 
-    design = flow.resolve(args.design)
-    if args.view is not None or args.report:
-        if args.start or args.stop:
-            raise SystemExit("--view and --report show the last run: give them without --from or --to")
-        if args.view is not None:
-            from layz import view
+    if args.run is not None:
+        return flow.run(flow.resolve(args.run), args.start, args.stop)
+    if args.report is not None:
+        return flow.report(flow.resolve(args.report))
+    from layz import view
 
-            return view.view(design, args.view)
-        return flow.report(design)
-    return flow.run(design, args.start, args.stop)
+    design = flow.resolve(args.view)
+    return view.view(design, args.step or flow.furthest(design))
 
 
 if __name__ == "__main__":
