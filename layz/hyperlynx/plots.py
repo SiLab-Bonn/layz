@@ -25,6 +25,7 @@ import numpy as np
 
 from layz import figures
 from layz.visual import Figure, Heatmap, Note, Plot, Points, SecondAxis, Shape, axes
+from layz.visual.palette import Ramp
 
 MM, IN = 1e3, 25.4
 
@@ -254,43 +255,72 @@ def _on_copper(grid: np.ndarray, ext: list[float], copper) -> tuple[np.ndarray, 
     return np.where(near, grid[tuple(nearest)], np.nan), ~ndimage.binary_dilation(on, iterations=4)
 
 
-def _layer_maps(name: str, title: str, label: str, sides: list[tuple[str, Path, set[str], dict[str, np.ndarray], list[float], dict[str, tuple[float, float]]]], log: bool = False) -> Plot | Figure:
-    """Maps per layer of a board as one figure: a panel to each side (the supply run, the return
-    run) and copper layer, the board from above at its own form (x and y in metres, one scale),
-    the map shown inside the outline of the copper of the side's nets on that layer and smooth
-    (``Heatmap.outline``: the copper is the run's own board's, layz.report.board). ``sides``: (its
-    title, its run, its nets, {layer: grid, row 0 at the bottom}, extent [x0, x1, y0, y1] in mm,
-    {layer: a place to ring (x mm, y mm)}). A grid finer than 1000 cells is drawn 1000 across.
+def _net_maps(
+    name: str,
+    title: str,
+    label: str,
+    sides: list[tuple[str, Path, set[str], dict[str, np.ndarray], list[float], dict[str, tuple[float, float]]]],
+    *,
+    log: bool = False,
+    ramp: Ramp = Ramp.BLUE_RED,
+    scales: bool = True,
+) -> Plot:
+    """A board's maps as one chart from above at its own form (x and y in metres, one scale): a map
+    to each net and copper layer of each side (the supply run, the return run), on one colour scale
+    in ``ramp`` (``scales``: a page's switch between linear and log colours), the layers drawn from
+    the lowest up. Each map is its net's cells alone (a cell goes to the net whose copper lies
+    nearest), shown inside the outline of that net's copper on that layer and smooth
+    (``Heatmap.outline``: the copper is the run's own board's, layz.report.board), cut to those
+    cells, and keyed by its net and layer (``Heatmap.keys``: a page's boxes show or hide it).
+    ``sides``: (its title, its run, its nets, {layer: grid, row 0 at the bottom}, extent [x0, x1,
+    y0, y1] in mm, {layer: a place to ring (x mm, y mm)}). A grid finer than 1000 cells is drawn
+    1000 across."""
+    import shapely
 
-    A side's layers take one colour scale: the renderers scale each map by its own values, so on
-    each layer two cells clear of the copper (never seen: the outline hides them) hold the side's
-    least and greatest value."""
     from layz.report import board as boardfile
 
-    panels = []
+    maps, shapes = [], []
+    turn = np.linspace(0, 2 * np.pi, 25)[:-1]
     for side, run, nets, grids, ext, ringed in sides:
-        copper = boardfile.net_copper(boardfile.read(next((run / "board").glob("*.hyp"))), nets)
-        made = []
-        for lay, grid in grids.items():
-            grid, own = _pooled(grid, ext)
-            ready = _on_copper(grid, own, copper[lay]) if lay in copper else None
-            if ready is None:
-                print(f"warning: {name}, {side.split(':')[0]}, {lay}: the board's copper does not cover the map: shown as its cells")
-            made.append((lay, ready[0] if ready else grid, own, ready[1] if ready else None, _rings(copper[lay], max(ext[1] - ext[0], ext[3] - ext[2]) / 2000) if ready else []))
-        seen = np.concatenate([g[np.isfinite(g)] for _, g, _, _, _ in made])
-        for k, (lay, grid, own, clear, rings) in enumerate(made):
-            free = np.argwhere(clear) if clear is not None and len(made) > 1 else []
-            if len(free) >= 2:  # the side's scale: its least and greatest value, where they are never seen
-                grid = grid.copy()
-                grid[tuple(free[0])], grid[tuple(free[-1])] = seen.min(), seen.max()
+        board = boardfile.read(next((run / "board").glob("*.hyp")))
+        copper = {net: boardfile.net_copper(board, {net}) for net in sorted(nets)}
+        tol = max(ext[1] - ext[0], ext[3] - ext[2]) / 2000
+        for lay in [layer for layer in reversed(board["copper"]) if layer in grids]:  # the lowest first
+            grid, own = _pooled(grids[lay], ext)
+            on = [(net, shapes_of[lay]) for net, shapes_of in copper.items() if lay in shapes_of]
+            valid = np.isfinite(grid)
+            if not on or not valid.any():
+                continue
             ny, nx = grid.shape
-            turn = np.linspace(0, 2 * np.pi, 25)[:-1]
-            r = 0.012 * (ext[1] - ext[0]) / MM
-            shapes = [Shape(x=(px / MM + r * np.cos(turn)).tolist(), y=(py / MM + r * np.sin(turn)).tolist()) for at, (px, py) in ringed.items() if at == lay]
-            heatmap = Heatmap(x=(np.linspace(own[0], own[1], nx + 1) / MM).tolist(), y=(np.linspace(own[2], own[3], ny + 1) / MM).tolist(), z=_digits(grid).tolist(), label=label, log=log, outline=rings)
-            about = f"{side.split(':')[0]}, {lay}" + (f":{side.split(':', 1)[1]}" if k == 0 and ":" in side else "")
-            panels.append(_to_scale(Plot(name=f"{side.split(':')[0]}_{lay}".lower(), title=about, x_label="x (m)", y_label="y (m)", x=[], series={}, heatmap=heatmap, shapes=shapes)))
-    return _shown(panels, name, title)
+            dx, dy = (own[1] - own[0]) / nx, (own[3] - own[2]) / ny
+            xc, yc = np.meshgrid(own[0] + (np.arange(nx) + 0.5) * dx, own[2] + (np.arange(ny) + 0.5) * dy)
+            points = shapely.points(xc[valid], yc[valid])
+            owner = np.full(grid.shape, -1)
+            owner[valid] = np.argmin(np.stack([shapely.distance(metal, points) for _, metal in on]), axis=0)
+            for k, (net, metal) in enumerate(on):
+                mine = np.where(owner == k, grid, np.nan)
+                if not np.isfinite(mine).any():
+                    continue
+                ready = _on_copper(mine, own, metal)
+                z = ready[0] if ready is not None else mine
+                rows, columns = np.nonzero(np.isfinite(z))
+                r0, r1, c0, c1 = rows.min(), rows.max() + 1, columns.min(), columns.max() + 1
+                maps.append(
+                    Heatmap(
+                        x=((own[0] + np.arange(c0, c1 + 1) * dx) / MM).tolist(),
+                        y=((own[2] + np.arange(r0, r1 + 1) * dy) / MM).tolist(),
+                        z=_digits(z[r0:r1, c0:c1]).tolist(),
+                        label=label,
+                        log=log,
+                        outline=_rings(metal, tol) if ready is not None else [],
+                        keys=[f"net {net}", f"layer {lay}"],
+                        ramp=ramp,
+                    )
+                )
+        r = 0.012 * (ext[1] - ext[0]) / MM
+        shapes += [Shape(x=(px / MM + r * np.cos(turn)).tolist(), y=(py / MM + r * np.sin(turn)).tolist()) for px, py in ringed.values()]
+    sides_said = " and ".join(side.split(":")[0].lower() for side, *_ in sides)
+    return _to_scale(Plot(name=name, title=f"{title}, {sides_said}", x_label="x (m)", y_label="y (m)", x=[], series={}, maps=maps, shapes=shapes, scales=scales))
 
 
 def _plot_current(maps, out: Path) -> list[Path]:
@@ -309,7 +339,7 @@ def _plot_current(maps, out: Path) -> list[Path]:
             k = np.unravel_index(np.nanargmax(J), J.shape)
             ringed[lay] = (ext[0] + (k[1] + 0.5) * (ext[1] - ext[0]) / J.shape[1], ext[2] + (k[0] + 0.5) * (ext[3] - ext[2]) / J.shape[0])
         sides.append((side, run, _solved(run), {lay: dens[lay][0] / MM**2 for lay in layers}, ext, ringed))
-    return figures.write(_layer_maps("dc_current_density", "Current density", "Current density (A/mm²)", sides), out / "dc_current_density") if sides else []
+    return figures.write(_net_maps("dc_current_density", "Current density", "Current density (A/mm²)", sides), out / "dc_current_density") if sides else []
 
 
 def _plot_loss(maps, out: Path) -> list[Path]:
@@ -325,7 +355,7 @@ def _plot_loss(maps, out: Path) -> list[Path]:
         with np.errstate(invalid="ignore"):
             grids = {lay: np.where(g[lay] > 0, np.maximum(g[lay] / cell, top * 1e-4), np.nan) for lay in layers}
         sides.append((f"{side}: map total {total:.3g} W, I·ΔV {exact:.3g} W", run, _solved(run), grids, ext, {}))
-    return figures.write(_layer_maps("dc_loss_map", "Joule loss density", "Loss density (W/mm²)", sides, log=True), out / "dc_loss_map") if sides else []
+    return figures.write(_net_maps("dc_loss_map", "Joule loss density", "Loss density (W/mm²)", sides, log=True, ramp=Ramp.DENSITY, scales=False), out / "dc_loss_map") if sides else []
 
 
 def _plot_drop(runs: list[tuple[str, Path]], out: Path) -> list[Path]:
@@ -346,7 +376,7 @@ def _plot_drop(runs: list[tuple[str, Path]], out: Path) -> list[Path]:
         grids = {lay: g["drop"] for lay, g in m["layers"].items() if np.isfinite(g["drop"]).any()}
         if grids:
             sides.append((f"{side}: {', '.join(m['nets'])}", r, set(m["nets"]), grids, m["extent"], {}))
-    return figures.write(_layer_maps("dc_voltage_drop", "Voltage drop from the VRM", "Voltage drop (V)", sides), out / "dc_voltage_drop") if sides else []
+    return figures.write(_net_maps("dc_voltage_drop", "Voltage drop from the VRM", "Voltage drop (V)", sides), out / "dc_voltage_drop") if sides else []
 
 
 # ------------------------------------------------------------------------------------------ SI

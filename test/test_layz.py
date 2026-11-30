@@ -342,6 +342,7 @@ def test_hyperlynx_touchstone_and_plots(tmp_path):
     from layz import figures
     from layz.hyperlynx import plots
     from layz.visual import Figure, Plot
+    from layz.visual.palette import Ramp
 
     dc, si, sp = _hyperlynx_runs(tmp_path)
     f, S = plots.read_touchstone(sp / "sparams.s2p")
@@ -356,16 +357,20 @@ def test_hyperlynx_touchstone_and_plots(tmp_path):
     pins = spec["dc_pin_voltage"]  # supply over return: each pin where it is, coloured by its voltage (SI units)
     assert isinstance(pins, Figure) and pins.share_x and [p.points[0].values for p in pins.panels] == [[3.0, 2.9], [0.0, 0.05]] and pins.panels[0].x_label == "x (m)"
     assert spec["dc_via_current"].panels[0].points[0].log and spec["dc_via_current"].panels[0].points[0].value_label == "Via current (A)"
-    for stem in ("dc_loss_map", "dc_current_density", "dc_voltage_drop"):  # one side, one layer: a plot, the board from above
+    for stem in ("dc_loss_map", "dc_current_density", "dc_voltage_drop"):  # one side, one net, one layer: a map, the board from above
         m = spec[stem]
-        assert isinstance(m, Plot) and m.equal and (m.x_label, m.y_label) == ("x (m)", "y (m)") and "F.Cu" in m.title
-        assert len(m.heatmap.z) == 4 and len(m.heatmap.z[0]) == 10 and m.heatmap.x[-1] == pytest.approx(0.4 * 25.4e-3) and m.heatmap.y[-1] == pytest.approx(0.04 * 25.4e-3)
+        assert isinstance(m, Plot) and m.equal and (m.x_label, m.y_label) == ("x (m)", "y (m)") and m.title.endswith(", supply") and m.heatmap is None
+        (h,) = m.maps
+        assert h.keys == ["net /V", "layer F.Cu"] and len(h.z) == 4 and len(h.z[0]) == 10 and h.x[-1] == pytest.approx(0.4 * 25.4e-3) and h.y[-1] == pytest.approx(0.04 * 25.4e-3)
         # the map inside the copper's outline (the pour with a pad at each end: one ring), every cell under or beside it filled
-        (ring,) = m.heatmap.outline
+        (ring,) = h.outline
         assert len(ring) >= 4 and min(y for _, y in ring) == pytest.approx(0.005 * 25.4e-3) and max(y for _, y in ring) == pytest.approx(0.03 * 25.4e-3) and max(x for x, _ in ring) == pytest.approx(0.4 * 25.4e-3)
-        assert all(value is not None for row in m.heatmap.z for value in row)
-    assert spec["dc_loss_map"].heatmap.log and spec["dc_current_density"].heatmap.label == "Current density (A/mm²)" and len(spec["dc_current_density"].shapes) == 1
-    assert spec["dc_current_density"].heatmap.z[0] == spec["dc_current_density"].heatmap.z[1]  # the row under the pour's edge without a value: its neighbour's
+        assert all(value is not None for row in h.z for value in row)
+    # the drop and the current density blue (low) to red (high) behind a linear/log switch; the loss by decade in the density colours
+    assert all(spec[s].maps[0].ramp is Ramp.BLUE_RED and spec[s].scales and not spec[s].maps[0].log for s in ("dc_current_density", "dc_voltage_drop"))
+    assert spec["dc_loss_map"].maps[0].log and spec["dc_loss_map"].maps[0].ramp is Ramp.DENSITY and not spec["dc_loss_map"].scales
+    assert spec["dc_current_density"].maps[0].label == "Current density (A/mm²)" and len(spec["dc_current_density"].shapes) == 1
+    assert spec["dc_current_density"].maps[0].z[0] == spec["dc_current_density"].maps[0].z[1]  # the row under the pour's edge without a value: its neighbour's
     eye = spec["eye__D1"]  # the trace folded into two unit intervals, the opening outlined and measured
     assert isinstance(eye, Plot) and eye.heatmap.log and eye.heatmap.x[0] == 0 and abs(eye.heatmap.x[-1] - 12.5e-9) < 1e-15 and len(eye.shapes[0].x) == 6 and "mV" in eye.notes[0].text
     xt = spec["crosstalk__D1"]  # the aggressor over the victim's noise
@@ -768,15 +773,17 @@ def test_marks_carry_the_keys_their_rows_pick_them_by():
 
 
 def test_maps_inside_the_copper(tmp_path):
-    """A board's maps per layer: each inside the outline of its nets' copper on that layer (holes
-    and all), a cell under the copper without a value filled from its neighbour, the layers of a
-    side on one colour scale; a grid finer than a thousand cells drawn a thousand across."""
+    """A board's maps a chart, a map to each net and layer: each inside the outline of its net's
+    copper on that layer (holes and all), cut to its cells, a cell under the copper without a value
+    filled from its neighbour, all on one colour scale; a grid finer than a thousand cells drawn a
+    thousand across."""
     import numpy as np
     from shapely.geometry import Polygon, box
 
     from layz.hyperlynx import plots
     from layz.report import board as boardfile
-    from layz.visual import Figure, axes
+    from layz.visual import Plot, axes
+    from layz.visual.palette import Ramp
 
     run = tmp_path / "supply"
     (run / "board").mkdir(parents=True)
@@ -796,24 +803,28 @@ def test_maps_inside_the_copper(tmp_path):
     top = np.where((x > 0) & (x < 20) & (y > 0) & (y < 4) & ~((x > 8) & (x < 12) & (y > 1) & (y < 3)), 1.0 + x, np.nan)
     top[(x > 4) & (x < 5.5) & (y > 1) & (y < 2.5)] = np.nan  # cells under the copper that hold no value
     bot = np.where((x > 2) & (x < 12) & (y > 1.5) & (y < 2.5), 50.0, np.nan)
-    spec = plots._layer_maps("drop", "Drop", "Voltage drop (V)", [("Supply: /V", run, {"/V"}, {"TOP": top, "BOT": bot}, ext, {"TOP": (19.75, 2.25)})])
-    assert isinstance(spec, Figure) and spec.share_x and spec.share_y and [p.title for p in spec.panels] == ["Supply, TOP: /V", "Supply, BOT"] and all(p.equal and p.x_label == "x (m)" for p in spec.panels)
-    first, second = (p.heatmap for p in spec.panels)
+    spec = plots._net_maps("drop", "Drop", "Voltage drop (V)", [("Supply: /V", run, {"/V", "/OTHER"}, {"TOP": top, "BOT": bot}, ext, {"TOP": (19.75, 2.25)})])
+    # one chart: a map to each net and layer holding values, the lowest layer first (none for /OTHER: no value on its copper)
+    assert isinstance(spec, Plot) and spec.equal and spec.x_label == "x (m)" and spec.title == "Drop, supply" and spec.scales
+    assert [h.keys for h in spec.maps] == [["net /V", "layer BOT"], ["net /V", "layer TOP"]] and all(h.ramp is Ramp.BLUE_RED for h in spec.maps)
+    second, first = spec.maps
     # the outline: the pour's ring and its void's, in metres; the trace's on the other layer
     assert sorted(len(ring) for ring in first.outline) == [4, 4] and {(round(a * 1e3, 3), round(b * 1e3, 3)) for ring in first.outline for a, b in ring} == {(0, 0), (20, 0), (20, 4), (0, 4), (8, 1), (12, 1), (12, 3), (8, 3)}
     (trace,) = second.outline
     assert Polygon(trace).area * 1e6 == pytest.approx(10 * 1 + np.pi * 0.25, rel=0.05) and box(1.5e-3, 1.5e-3, 12.5e-3, 2.5e-3).buffer(1e-5).contains(Polygon(trace))
-    # under the copper every cell holds a value (those without: their nearest neighbour's), far from it none but the two that hold the side's range
+    # each map cut to its net's cells: under the copper every cell holds a value (those without: their nearest neighbour's)
     z = np.array([[np.nan if v is None else v for v in row] for row in first.z])
-    on = (x > 0) & (x < 20) & (y > 0) & (y < 4) & ~((x > 8) & (x < 12) & (y > 1) & (y < 3))
-    assert np.isfinite(z[on]).all() and z[(x > 4) & (x < 5.5) & (y > 1) & (y < 2.5)].min() >= 1.0 + 3.5 and z[(x > 4) & (x < 5.5) & (y > 1) & (y < 2.5)].max() <= 1.0 + 6.0
-    assert np.isfinite(z[(y > 5.5)]).sum() == 2  # nothing on the other net's pour
-    scales = [axes.heatmap_scale(h) for h in (first, second)]
-    assert all((s.low, s.high) == (pytest.approx(1.25), pytest.approx(50.0)) for s in scales)  # one colour scale to the side's layers
-    assert len(spec.panels[0].shapes) == 1 and not spec.panels[1].shapes and max(spec.panels[0].shapes[0].x) == pytest.approx(19.75e-3 + 0.012 * 22e-3)  # the ringed place
-    # a copper that does not cover what the map holds: the layer as its cells, without an outline
-    loose = plots._layer_maps("drop", "Drop", "Voltage drop (V)", [("Supply", run, {"/OTHER"}, {"TOP": top}, ext, {})])
-    assert loose.heatmap.outline == [] and loose.heatmap.z[4][30] == pytest.approx(15.25) and np.isnan(loose.heatmap.z[4][10])  # its cells as they are
+    cx, cy = np.meshgrid((np.array(first.x[:-1]) + np.array(first.x[1:])) / 2 * 1e3, (np.array(first.y[:-1]) + np.array(first.y[1:])) / 2 * 1e3)
+    on = (cx > 0) & (cx < 20) & (cy > 0) & (cy < 4) & ~((cx > 8) & (cx < 12) & (cy > 1) & (cy < 3))
+    assert np.isfinite(z[on]).all() and z[(cx > 4) & (cx < 5.5) & (cy > 1) & (cy < 2.5)].min() >= 1.0 + 3.5 and z[(cx > 4) & (cx < 5.5) & (cy > 1) & (cy < 2.5)].max() <= 1.0 + 6.0
+    assert first.y[-1] * 1e3 < 7 and second.x[-1] * 1e3 <= 14 + 1e-9 and second.y[0] * 1e3 > -1  # cut to its net's copper and the cells round it (the grid: -1 to 21 by -1 to 7 mm)
+    one = axes.maps_scale(spec.maps)
+    assert (one.low, one.high) == (pytest.approx(1.25), pytest.approx(50.0))  # one colour scale to the chart's maps
+    assert len(spec.shapes) == 1 and max(spec.shapes[0].x) == pytest.approx(19.75e-3 + 0.012 * 22e-3)  # the ringed place
+    # a copper that does not cover what the map holds: the net's cells as they are, without an outline
+    loose = plots._net_maps("drop", "Drop", "Voltage drop (V)", [("Supply", run, {"/OTHER"}, {"TOP": top}, ext, {})], log=True, scales=False)
+    (h,) = loose.maps
+    assert h.outline == [] and h.log and not loose.scales and np.nanmax(np.array(h.z, dtype=float)) == pytest.approx(np.nanmax(top))
     grid, wider = plots._pooled(np.arange(3 * 2500, dtype=float).reshape(3, 2500), [0.0, 250.0, 0.0, 3.0])
     assert grid.shape == (3, 834) and wider == pytest.approx([0.0, 250.2, 0.0, 3.0]) and grid[0, 0] == 2.0 and grid[2, 833] == 3 * 2500 - 1
 
