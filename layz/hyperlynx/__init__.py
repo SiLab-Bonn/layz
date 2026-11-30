@@ -10,16 +10,4 @@ runs small scripts (``runner/``) with that Python:
     analysis.py  the results against limits
     runner/      the scripts HyperLynx's Python runs (stdlib + hyperlynx only)
     plots.py     plots of a run folder: figure specs, written through layz.figures
-
-What the API needs, found by trying it (it has no documentation):
-
-* HyperLynx writes Bsw.pak/bsw.ini into its own install folder; on a read-only install every
-  board fails to open ("Error opening board"). It is run from an overlay: symlinks to the
-  install, with writable copies of those files.
-* ``app.SetLicenseCollections("HyperLynx SI/PI")`` before ``OpenFile`` (names as in the GUI's
-  licensing dialog), and the license server in MGLS_LICENSE_FILE.
-* Settings (SimSettings, crosstalk switches, VRMs, sinks, models) are saved into the board's
-  project files (.bud, .pjh) when the design closes: runs work on a copy of the board.
-* A wrong argument can crash the Python process outright; the runners stick to calls known
-  to work.
 """

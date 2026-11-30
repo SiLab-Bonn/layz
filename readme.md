@@ -348,8 +348,7 @@ project: VRMs, DC sinks, pin models made in the GUI) and run there:
   and builds its writable overlay.
 
 Install, overlay and license come from `LAYZ_HYPERLYNX_HOME` (the `SDD_HOME` folder; found under
-`/eda/Siemens` otherwise), `LAYZ_HYPERLYNX_OVERLAY` and `MGLS_LICENSE_FILE`. How the API is
-driven is in [layz/hyperlynx](layz/hyperlynx/__init__.py).
+`/eda/Siemens` otherwise), `LAYZ_HYPERLYNX_OVERLAY` and `MGLS_LICENSE_FILE`.
 
 ### Capacitance and fields: layz.pex, layz.field
 
