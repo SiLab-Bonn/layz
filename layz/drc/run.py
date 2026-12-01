@@ -3,7 +3,7 @@ given, into one folder.
 
     from layz.drc import analysis, run
 
-    checked = run.drc(GDS, RESULTS / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
+    checked = run.drc(GDS, RESULTS / "drc", kit="bonnrdl", suite="main", topcell=None, tile=20000.0)
     analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
 
 Writes drc.lyrdb (KLayout markers: `klayout GDS -m drc.lyrdb`), rules.csv (violations per

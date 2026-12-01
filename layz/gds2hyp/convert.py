@@ -15,7 +15,7 @@ the same records, in the same order and number format.
     {NET="..." ...}   per net: PIN, VIA, SEG, ARC, and zone fills as POLYGON / POLYVOID;
                       every copper object without a net gets its own EmptyNet<n>
 
-    hyp(GDS, OUT, stack="uni-bonn-rdl", refill=False, traces="auto", trace_max_width=0.08)  (nets from its labels)
+    hyp(GDS, OUT, stack=STACK, refill=False, traces="auto", trace_max_width=0.08)  (nets from its labels)
     hyp(PCB, OUT, stack=None, refill=True, traces="auto", trace_max_width=0.08)
     hyp(EXPORTED_HYP, OUT, stack=None, refill=False, traces="auto", trace_max_width=0.08)  (pours -> traces only)
 

@@ -31,14 +31,14 @@ The RDL's flow, beginning (Tcl; the Python file is the same lines as calls):
 # iVTX RDL ladder (Andreas Ulm): layz --run designs/ivtx_rdl/flow.tcl
 set_results     -dir ../../results/ivtx_rdl
 copy_inputs     -from /users/aulm/ivtx/RDL -files {obelix1_ivtx_ladder_v2.gds obelix1_ivtx_ladder_v2.kicad_sch}
-read_layout     -gds obelix1_ivtx_ladder_v2.gds -stack uni-bonn-rdl
+read_layout     -gds obelix1_ivtx_ladder_v2.gds -stack bonnrdl
 read_schematic  -kicad obelix1_ivtx_ladder_v2.kicad_sch
 
-check_drc       -kit uni-bonn-rdl -suite main -tile 20000 -max_violations 0
+check_drc       -kit bonnrdl -suite main -tile 20000 -max_violations 0
 check_lvs
 
 copy_inputs     -from /users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3.1 -to board -files {obelix1_ivtx_ladder_with_nets_v3.1.bud obelix1_ivtx_ladder_with_nets_v3.1.bbd obelix1_ivtx_ladder_with_nets_v3.1.pjh}
-write_hyp       -from /users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3.1/obelix1_ivtx_ladder_with_nets_v3.1.hyp -out board/obelix1_ivtx_ladder_with_nets_v3.1.hyp -stack uni-bonn-rdl -traces auto -trace_max_width 0.08
+write_hyp       -from /users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3.1/obelix1_ivtx_ladder_with_nets_v3.1.hyp -out board/obelix1_ivtx_ladder_with_nets_v3.1.hyp -stack bonnrdl -traces auto -trace_max_width 0.08
 report_board    -tolerance 25e-6
 
 run_dc          -step power_integrity -nets {/3V_1 /3V_2 /3V_3 /3V_4} -sink_currents {/3V_1 3.0 /3V_2 3.0 /3V_3 3.0 /3V_4 3.0} -include_ref -max_voltage_drop 5.0 -max_current_density 1.5e7 -max_via_current 1.0
@@ -54,8 +54,8 @@ write_report
 
 ```python
 set_results(dir="../../results/ivtx_rdl")
-read_layout(gds="obelix1_ivtx_ladder_v2.gds", stack="uni-bonn-rdl")
-check_drc(kit="uni-bonn-rdl", suite="main", tile=20000, max_violations=0)
+read_layout(gds="obelix1_ivtx_ladder_v2.gds", stack="bonnrdl")
+check_drc(kit="bonnrdl", suite="main", tile=20000, max_violations=0)
 run_dc(step="power_integrity", nets=["/3V_1", "/3V_2", "/3V_3", "/3V_4"], sink_currents={"/3V_1": 3.0, ...}, include_ref=True)
 ```
 

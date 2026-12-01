@@ -20,7 +20,7 @@ Checks (each listed with where it is, also as a KLayout marker database, lvs.lyr
     unknown     a label naming no schematic net or pin
     unlabelled  schematic nets no label checks (info: add labels to cover them)
 
-A flow runs it with layz.lvs.run.lvs(GDS, OUT, stack="uni-bonn-rdl", schematic=SCH), and
+A flow runs it with layz.lvs.run.lvs(GDS, OUT, stack=STACK, schematic=SCH), and
 layz.lvs.analysis.findings fails on opens, shorts or unknown labels.
 """
 

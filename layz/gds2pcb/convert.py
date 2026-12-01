@@ -2,7 +2,7 @@
 """Prototype GDS -> KiCad .kicad_pcb converter, v3.
 
 KiCad needs its own layer names, so the RDL's layers go to KiCad's by their order top to
-bottom, from the stack file; for uni-bonn-rdl:
+bottom, from the stack file; for bonnrdl:
 
     8/0  top pads  -> F.Cu    (also the front-side footprint pad layer)
     6/0  M3        -> In1.Cu

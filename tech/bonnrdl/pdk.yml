@@ -1,6 +1,6 @@
 # Uni Bonn RDL (in-house, maskless lithography): gdscheck rule deck.
 #
-# Layers and process from asiclab's tech/uni-bonn-rdl (uni-bonn-rdl.lyt / .lyd25 / .xs):
+# Layers and process from asiclab's tech/bonnrdl (bonnrdl.lyt / .lyd25 / .xs):
 # aluminium redistribution layers on polyimide, built on the chip surface (z = 0):
 #   68/0 ChipPad  the chip's own top-metal pads (z -1..0): defined by the chip, not checked here
 #   1/0  M1  Al 1 µm      2/0 P1 opening = V1 (M1 -> M2), PI 6 µm
@@ -19,8 +19,8 @@
 # where no M1 is drawn (obelix1), inside a chip pad (containment only); pad openings (7/0) are
 # enclosed by M3 like vias.
 #
-#   gdscheck run --pdk-path drc -p uni-bonn-rdl -s main -t TOP --tile 2000 -i design.gds -r design.lyrdb
-#   (or, in a flow: layz.drc.run.drc(GDS, OUT, kit="uni-bonn-rdl", ...))
+#   gdscheck run --pdk-path drc -p bonnrdl -s main -t TOP --tile 2000 -i design.gds -r design.lyrdb
+#   (or, in a flow: layz.drc.run.drc(GDS, OUT, kit="bonnrdl", ...))
 
 name: Uni Bonn RDL
 version: "0.2"

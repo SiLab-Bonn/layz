@@ -3,7 +3,7 @@ one folder.
 
     from layz.pex import analysis, plots, run
 
-    caps = run.capacitance(GDS, RESULTS / "pex", stack="uni-bonn-rdl", ...)
+    caps = run.capacitance(GDS, RESULTS / "pex", stack=STACK, ...)
     analysis.coupling(caps, max_coupling_fF=50.0, out=caps / "coupling.csv")
     plots.matrix(caps, caps)
 

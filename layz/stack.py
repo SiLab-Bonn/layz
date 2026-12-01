@@ -219,8 +219,7 @@ TECH = Path(__file__).resolve().parents[1] / "tech"  # the repo's processes
 
 
 def resolve(path: str | Path) -> Path:
-    """A stack file, or a process by name: ``uni-bonn-rdl`` is tech/uni-bonn-rdl/stack.toml,
-    ``multicb/4L-01`` is tech/multicb/4L-01.toml."""
+    """A stack file, or a process by name: ``multicb/4L-01`` is tech/multicb/4L-01.toml."""
     p = Path(path)
     if p.is_file():
         return p

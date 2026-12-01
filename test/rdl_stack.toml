@@ -1,7 +1,7 @@
 # Uni Bonn RDL (in-house, maskless lithography), as used by the obelix1 iVTX ladder:
 # aluminium redistribution layers on polyimide, built on the chip surface.
 #
-# Thicknesses: asiclab tech/uni-bonn-rdl (.lyd25 / .xs, "Set UniBonnRDL polyimide to 6 um"):
+# Thicknesses: asiclab tech/bonnrdl (.lyd25 / .xs, "Set UniBonnRDL polyimide to 6 um"):
 #   chip pad 68/0 (z -1..0) | M1 Al 1 µm | P1 PI 6 | M2 Al 6 | P2 PI 6 + P2.5 PI 6 | M3 Al 6 | P3 PI 5
 # Layers, top to bottom: TopPad 8/0, M3 6/0, M2 3/0, ChipPad 68/0 (asiclab's and pdk.yml's
 # names); vias 7/0 = P3 pad opening (TopPad-M3), 4/0 = V2 (M3-M2), 2/0 = V1 (M2-ChipPad).

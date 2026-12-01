@@ -1,17 +1,17 @@
-# uni-bonn-rdl
+# bonnrdl
 
 The in-house RDL of Uni Bonn: Al on polyimide, as on obelix1 (M2 + M3 on the chip pads).
 
 - The stack (TopPad 8/0, M3 6/0, M2 3/0, ChipPad 68/0, heights, εr) is in the RDL's flow,
-  designs/ivtx_rdl/flow.py. Thicknesses from asiclab's `tech/uni-bonn-rdl`; the polyimide εr and
+  designs/ivtx_rdl/flow.py. Thicknesses from asiclab's `tech/bonnrdl`; the polyimide εr and
   8/0 are still to confirm.
-- `pdk.yml`, `decks/`, `suites/`: the DRC deck (`kit="uni-bonn-rdl"`), below.
+- `pdk.yml`, `decks/`, `suites/`: the DRC deck (`kit="bonnrdl"`), below.
 
 ## DRC
 
 gdscheck PDK for the in-house RDL (maskless lithography), with the layers of asiclab's
-`tech/uni-bonn-rdl`: chip pads 68/0, Al M1 1/0, M2 3/0, M3 6/0, polyimide openings V1 2/0,
-V2 4/0, pad openings 7/0, outline 70/0. A flow runs it with `layz.drc.run.drc(GDS, OUT, kit="uni-bonn-rdl", ...)`.
+`tech/bonnrdl`: chip pads 68/0, Al M1 1/0, M2 3/0, M3 6/0, polyimide openings V1 2/0,
+V2 4/0, pad openings 7/0, outline 70/0. A flow runs it with `layz.drc.run.drc(GDS, OUT, kit="bonnrdl", ...)`.
 
 | Rule | Value |
 | --- | --- |

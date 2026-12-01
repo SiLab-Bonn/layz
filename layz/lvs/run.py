@@ -3,7 +3,7 @@ schematic, into one folder.
 
     from layz.lvs import analysis, run
 
-    checked = run.lvs(GDS, RESULTS / "lvs", stack="uni-bonn-rdl", schematic=SCH)
+    checked = run.lvs(GDS, RESULTS / "lvs", stack=STACK, schematic=SCH)
     analysis.findings(checked, out=checked / "summary.csv")
 
 Writes lvs.lyrdb (KLayout markers), findings.csv (kind, what; their places in markers.json), summary.json (the

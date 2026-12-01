@@ -69,9 +69,9 @@ def setup():
 
 @target
 def drc():
-    """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/uni-bonn-rdl)."""
+    """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/bonnrdl)."""
     given = inputs()
-    checked = drc_run.drc(given["layout"], given["results"] / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
+    checked = drc_run.drc(given["layout"], given["results"] / "drc", kit="bonnrdl", suite="main", topcell=None, tile=20000.0)
     drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
 
 

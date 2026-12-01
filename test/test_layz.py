@@ -148,7 +148,7 @@ def test_drc_and_lvs_api(tmp_path):
         from layz.drc import analysis as drc_analysis
         from layz.drc import run as drc
 
-        done = drc.drc(TESTS / "route.gds", tmp_path / "drc", kit="uni-bonn-rdl", suite="geometry", topcell=None, tile=20000.0)
+        done = drc.drc(TESTS / "route.gds", tmp_path / "drc", kit="bonnrdl", suite="geometry", topcell=None, tile=20000.0)
         assert (done / "drc.lyrdb").exists() and drc_analysis.violations(done, max_violations=0, out=None)
 
 
@@ -576,11 +576,11 @@ def test_flow_returns(tmp_path, monkeypatch):
     out = tmp_path / "elsewhere"
     flow = tmp_path / "design" / "flow.py"
     flow.parent.mkdir()
-    flow.write_text(f'from pathlib import Path\nfrom layz.flow import target\n\n@target\ndef setup():\n    return {{"results": Path({str(out)!r}), "layout": "a.gds", "stack": "uni-bonn-rdl", "schematic": "a.kicad_sch"}}\n\n@target\ndef board():\n    return {{"board": Path({str(out)!r}) / "board" / "a.hyp"}}\n')
+    flow.write_text(f'from pathlib import Path\nfrom layz.flow import target\n\n@target\ndef setup():\n    return {{"results": Path({str(out)!r}), "layout": "a.gds", "stack": "bonnrdl", "schematic": "a.kicad_sch"}}\n\n@target\ndef board():\n    return {{"board": Path({str(out)!r}) / "board" / "a.hyp"}}\n')
     monkeypatch.chdir(tmp_path)
     assert targets.run(flow) == 0
     run = json.loads((out / "run.json").read_text())
-    assert run["inputs"] == {"layout": "a.gds", "stack": "uni-bonn-rdl", "schematic": "a.kicad_sch"} and run["board"].endswith("board/a.hyp")
+    assert run["inputs"] == {"layout": "a.gds", "stack": "bonnrdl", "schematic": "a.kicad_sch"} and run["board"].endswith("board/a.hyp")
     assert (out / "run.log").exists() and not (tmp_path / "results").exists()
     monkeypatch.chdir(tmp_path / "design")
     assert targets.results_of(targets.load(flow), flow) == out.resolve()

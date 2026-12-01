@@ -89,7 +89,7 @@ layz/
 │   ├── report/           a run's report (run.py, drawing.py, board.py, layout.py)
 │   └── cli.py, flow.py, doctor.py, stack.py, figures.py, solvers.py
 ├── tech/                 processes: stack file, DRC deck, notes
-│   ├── uni-bonn-rdl/
+│   ├── bonnrdl/
 │   └── multicb/          Multi-CB FR4 and flex buildups
 ├── designs/              real designs and their flows (ivtx_rdl: the obelix1 ladder)
 ├── test/                 layz's tests and their small test designs (run by layz --doctor)
@@ -99,7 +99,7 @@ layz/
                           the steps install.sh runs: layz, fastercap, gdscheck, paraview, kicad
 ```
 
-A DRC kit is given by name (`kit="uni-bonn-rdl"`); a stack as a stack file, by name
+A DRC kit is given by name (`kit="bonnrdl"`); a stack as a stack file, by name
 (`stack="multicb/4L-01"`), or as the same content inline in a flow (the RDL's, in its flow.py);
 the format is in [docs/stacks.md](docs/stacks.md).
 
@@ -143,9 +143,9 @@ def setup():
 
 @target
 def drc():
-    """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/uni-bonn-rdl)."""
+    """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/bonnrdl)."""
     given = inputs()  # what setup returned: the only place a flow names its files
-    checked = drc_run.drc(given["layout"], given["results"] / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
+    checked = drc_run.drc(given["layout"], given["results"] / "drc", kit="bonnrdl", suite="main", topcell=None, tile=20000.0)
     drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
 ```
 
@@ -244,7 +244,7 @@ kept equal to it by `install/drawing.sh`; `layz/visual/SOURCE` names the commit 
 ### Design rules: layz.drc
 
 ```python
-checked = drc_run.drc(LAYOUT, RESULTS / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
+checked = drc_run.drc(LAYOUT, RESULTS / "drc", kit="bonnrdl", suite="main", topcell=None, tile=20000.0)
 checked = drc_run.board(PCB, RESULTS / "drc", refill_zones=True, all_track_errors=False)
 drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
 ```
@@ -252,7 +252,7 @@ drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv
 A GDS goes through [gdscheck](https://github.com/aesc-silicon/gdscheck) with a kit's deck:
 `suite="geometry"` leaves out density, `tile` is gdscheck's merge tile (20 mm: board/RDL
 scale). A KiCad board goes through KiCad's own DRC, with the rules in the board. Rules of the RDL
-kit: [tech/uni-bonn-rdl](tech/uni-bonn-rdl/readme.md).
+kit: [tech/bonnrdl](tech/bonnrdl/readme.md).
 
 ### Connectivity: layz.lvs
 
@@ -406,7 +406,7 @@ A GDS as a KiCad board, to look at or edit in KiCad (no analysis needs it), and 
 from layz.gds2pcb.convert import convert
 from layz.svg.render import render_gds_to_svg
 
-convert(LAYOUT, Path("design.kicad_pcb"), stack="uni-bonn-rdl", scale_mm_per_um=1.0, drill_shrink_um=10.0, flip_y=True)
+convert(LAYOUT, Path("design.kicad_pcb"), stack="bonnrdl", scale_mm_per_um=1.0, drill_shrink_um=10.0, flip_y=True)
 render_gds_to_svg(LAYOUT, Path("design.svg"), scale_mm_per_um=0.001, width_px=2000, flip_y=True)
 ```
 

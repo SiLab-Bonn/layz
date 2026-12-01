@@ -48,5 +48,5 @@ so the `.kicad_pcb`, the `.hyp` and the FasterCap model all carry it; a board ma
 its own stackup (Board Setup > Physical Stackup). The full format is documented in
 [layz/stack.py](../layz/stack.py).
 
-The processes in this repo are in [tech/](../tech): `uni-bonn-rdl` and the Multi-CB buildups in
+The processes in this repo are in [tech/](../tech): `bonnrdl` and the Multi-CB buildups in
 `multicb/`, each with a readme on its source.
