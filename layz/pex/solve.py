@@ -106,11 +106,11 @@ def stack_from_process(p, gds: bool, via_spans: set[tuple[str, str]] | None = No
     items = p.layers
     conductors, slabs = [], []
     for i, l in enumerate(items):
-        if l.type == "copper":
+        if l.type == "metal":
             if gds and not l.gds:
                 continue
             conductors.append(Conductor(name=l.name, layer=l.gds if gds else l.name, z=l.z_um, thickness=l.thickness_um))
-            nbrs = [items[j] for j in (i - 1, i + 1) if 0 <= j < len(items) and items[j].type != "copper"]
+            nbrs = [items[j] for j in (i - 1, i + 1) if 0 <= j < len(items) and items[j].type != "metal"]
             nbrs.sort(key=lambda n: (0 if n.type == "mask" else 1, n.thickness_um))
             if nbrs:
                 slabs.append([_material_key(nbrs[0]), nbrs[0].k, l.z_um, l.thickness_um])

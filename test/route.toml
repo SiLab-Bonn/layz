@@ -4,7 +4,7 @@ outline = "70/0"
 
 [[layer]]
 name = "F.Cu"
-type = "copper"
+type = "metal"
 thickness_um = 35
 gds = "1/0"
 pads = true
@@ -17,7 +17,7 @@ er = 4.2
 
 [[layer]]
 name = "In1.Cu"
-type = "copper"
+type = "metal"
 thickness_um = 18
 gds = "2/0"
 
@@ -29,7 +29,7 @@ er = 4.5
 
 [[layer]]
 name = "In2.Cu"
-type = "copper"
+type = "metal"
 thickness_um = 18
 gds = "4/0"
 
@@ -41,7 +41,7 @@ er = 4.2
 
 [[layer]]
 name = "B.Cu"
-type = "copper"
+type = "metal"
 thickness_um = 35
 gds = "5/0"
 

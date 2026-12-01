@@ -12,7 +12,7 @@ outline = "70/0"              # GDS layer of the board/die outline
 
 [[layer]]
 name = "TopPad"               # free: the process's own layer names
-type = "copper"               # copper | dielectric | mask
+type = "metal"               # copper | dielectric | mask
 thickness_um = 0.5
 gds = "8/0"                   # drawing layer
 pads = true                   # layz.gds2pcb: GDS sub-cells with these shapes become footprint pads
@@ -28,7 +28,7 @@ material = "Polyimide"
 
 [[layer]]
 name = "M3"
-type = "copper"
+type = "metal"
 thickness_um = 6.0
 gds = "6/0"
 # ... more layers ...

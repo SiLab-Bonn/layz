@@ -87,7 +87,27 @@ def load(flow: Path) -> dict[str, Callable[[], None]]:
     return dict(TARGETS)
 
 
-INPUTS = ("layout", "stack", "schematic")  # what a flow's setup returns as its inputs, for the report
+CURRENT: dict = {}  # the run under way: its run.json record ("run") and what its steps returned ("given")
+
+
+def inputs() -> dict:
+    """What this run's steps have returned so far, by name: setup's inputs (every external file a
+    flow uses, its stack) and later steps' outputs (the board); a step a run with --from left out
+    as the last run recorded it. Paths as Paths, the rest (a stack's content) as given. A flow's
+    steps read their files from it, so setup alone names them:
+
+        @target
+        def drc():
+            given = inputs()
+            drc_run.drc(given["layout"], given["results"] / "drc", ...)
+    """
+    run = CURRENT.get("run")
+    if run is None:
+        raise SystemExit("layz.flow.inputs(): no run under way (a flow's steps call it while layz --run runs them)")
+    found = {k: Path(v) if isinstance(v, str) else v for k, v in run.get("inputs", {}).items()}
+    if run.get("board"):
+        found["board"] = Path(run["board"])
+    return found | CURRENT.get("given", {})
 
 
 class Skip(Exception):
@@ -112,6 +132,8 @@ def run_targets(targets: dict[str, Callable[[], dict | None]], record: Path | No
         at.parent.mkdir(parents=True, exist_ok=True)
         at.write_text(json.dumps(run, indent=1))
 
+    CURRENT.clear()
+    CURRENT.update(run=run, given={})
     if record is not None:  # recorded from the start: every step pending, then each as it ends
         start_record(record)
     failed = None
@@ -154,7 +176,9 @@ def run_targets(targets: dict[str, Callable[[], dict | None]], record: Path | No
             start_record(record)
             if flow is not None:
                 remember(flow, record.parent)
-        run["inputs"].update({k: str(v) for k, v in out.items() if k in INPUTS and v is not None})
+        CURRENT["given"].update({k: v for k, v in out.items() if v is not None})  # for the steps after it (inputs())
+        # what setup names, for the report and a later run with --from: paths as text, a stack's content as it is
+        run["inputs"].update({k: v if isinstance(v, (dict, list)) else str(v) for k, v in out.items() if k not in ("results", "board") and v is not None})
         if out.get("board") is not None:  # the board the flow makes for HyperLynx: an output
             run["board"] = str(out["board"])
         if record is not None:  # its own log, among the step's files
@@ -264,13 +288,36 @@ def run(flow: Path, start: str | None = None, stop: str | None = None) -> int:
     tally = {st: [t["name"] for t in ran if t["status"] == st] for st in ("errors", "warnings")}
     summary = f"stopped at {failed}" if failed else ("every step ran" if only is None else f"{', '.join(n for n in found if n in only)} ran") + "".join(f"; {', '.join(n)} with {st}" for st, n in tally.items() if n)
     (log.error if failed else log.warn if any(tally.values()) else log.info)("flow", f"{flow.resolve().parent.name}: {summary}; results in {record.parent}")
-    report(flow, found)
+    write_report(flow, found)
     return 1 if failed else 0
 
 
-def report(flow: Path, found: dict[str, Callable[[], None]] | None = None) -> int:
+def open_report(flow: Path) -> int:
+    """The report the flow's last run wrote (``layz --run`` writes it at its end: report.html next to
+    its run.json), opened in the browser where this terminal has a display, its path said either
+    way; 1 where the flow has no run or no report yet."""
+    import webbrowser
+
+    from layz import doctor
+
+    folder = results_of(load(flow), flow)
+    page = folder / "report.html"
+    if not page.exists():
+        log.error("flow", f"{flow.resolve().parent.name} has no report yet in {folder}: layz --run {flow}")
+        return 1
+    log.info("flow", f"report: {page.resolve()}")
+    shown, _ = doctor._display()
+    if shown:
+        webbrowser.open(page.resolve().as_uri())
+    else:
+        log.warn("flow", "no display here: open the page above in a browser (or copy it to a machine with one)")
+    return 0
+
+
+def write_report(flow: Path, found: dict[str, Callable[[], None]] | None = None) -> int:
     """The flow's last run written as its report (report.html, report.md, layz.report.run) next to its
-    run.json; 1 where it has no run yet or the page could not be written."""
+    run.json, as ``layz --run`` does at its end; 1 where it has no run yet or the page could not be
+    written."""
     found = found if found is not None else load(flow)
     folder = results_of(found, flow)
     if not (folder / "run.json").exists():

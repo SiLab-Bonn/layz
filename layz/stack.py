@@ -1,8 +1,9 @@
 """Process stack files: one TOML file per process (FR4 PCB, RDL, flex), read by every layz tool.
 
 A stack lists the physical layers top to bottom, each with its thickness; heights (z) are
-derived from the order, never typed. Copper layers name the GDS layer they're drawn on, via
-layers the two copper layers they join. From this one description layz writes the KiCad board
+derived from the order, never typed. Metal layers (aluminium, copper, gold: their ``material``)
+name the GDS layer they're drawn on, via layers the two metal layers they join; between them the
+insulators (``dielectric``: polyimide, FR4, BCB, ... by their ``material``). From this one description layz writes the KiCad board
 stackup (layz.gds2pcb), the HyperLynx .hyp (layz.gds2hyp) and the FasterCap model (layz.pex),
 so they all carry the same stack; a GDS goes to layz.pex with its stack directly.
 
@@ -12,7 +13,7 @@ so they all carry the same stack; a GDS goes to layz.pex with its stack directly
 
     [[layer]]                        # top to bottom
     name = "F.Mask"
-    type = "mask"                    # mask | copper | dielectric
+    type = "mask"                    # mask | metal | dielectric
     thickness_um = 1.0
     er = 3.3                         # relative permittivity (mask, dielectric)
     material = "Polyimide"           # optional, written to KiCad and HyperLynx
@@ -20,9 +21,10 @@ so they all carry the same stack; a GDS goes to layz.pex with its stack directly
 
     [[layer]]
     name = "M3"                      # free: the process's own name for this metal
-    type = "copper"
+    type = "metal"                   # its role ("copper", the older word, reads as metal)
+    material = "Aluminium"           # what it is: its resistivity (RESISTIVITY_OHM_M) and X0
     thickness_um = 6.0
-    gds = "6/0"                      # GDS layer/datatype drawn on this copper layer
+    gds = "6/0"                      # GDS layer/datatype drawn on this metal layer
     pads = true                      # layz.gds2pcb: shapes in sub-cells become footprint pads
     zones = false                    # layz.gds2pcb: top-level shapes become copper zones (default true)
     labels = ["6/1"]                 # layz.lvs: text layers naming this copper's nets; default:
@@ -70,14 +72,27 @@ def x0_mm(material: str | None, kind: str) -> float | None:
     for word, x0 in X0_MM.items():
         if word in m:
             return x0
-    return X0_MM["copper"] if kind == "copper" and not m else None
-TYPES = ("copper", "dielectric", "mask")
+    return X0_MM["copper"] if kind == "metal" and not m else None
+
+
+# metals' bulk resistivity (ohm m) at 20 C, by a word in a layer's material; a metal layer without a
+# known one is copper (KiCad's constant)
+RESISTIVITY_OHM_M = {"copper": 1.724e-8, "alumin": 2.65e-8, "gold": 2.44e-8, "silver": 1.59e-8, "nickel": 6.99e-8, "tungsten": 5.6e-8, "titanium": 4.2e-7}
+
+
+def resistivity(material: str | None) -> float:
+    """A metal's bulk resistivity (ohm m) from a word in its material's name; copper's otherwise."""
+    m = (material or "").lower()
+    return next((rho for word, rho in RESISTIVITY_OHM_M.items() if word in m), RESISTIVITY_OHM_M["copper"])
+
+
+TYPES = ("metal", "dielectric", "mask")
 
 
 @dataclass
 class Layer:
     name: str
-    type: str  # copper | dielectric | mask
+    type: str  # metal | dielectric | mask
     thickness_um: float
     er: float | None = None
     material: str | None = None
@@ -117,7 +132,7 @@ class Process:
 
     @property
     def copper(self) -> list[Layer]:
-        return [l for l in self.layers if l.type == "copper"]
+        return [l for l in self.layers if l.type == "metal"]
 
     def by_name(self, name: str) -> Layer:
         for l in self.layers:
@@ -152,8 +167,8 @@ class Process:
                 side = "F" if i == 0 else "B"
                 kind = "Top Solder Mask" if side == "F" else "Bottom Solder Mask"
                 out.append(f'\t\t\t(layer "{side}.Mask" (type "{kind}") (thickness {mm}){mat} (epsilon_r {l.k:g}))')
-            elif l.type == "copper":
-                out.append(f'\t\t\t(layer "{kicad[l.name]}" (type "copper") (thickness {mm}))')
+            elif l.type == "metal":
+                out.append(f'\t\t\t(layer "{kicad[l.name]}" (type "copper") (thickness {mm}))')  # KiCad's word
             else:
                 n_diel += 1
                 out.append(f'\t\t\t(layer "dielectric {n_diel}" (type "core") (thickness {mm}){mat} (epsilon_r {l.k:g}) (loss_tangent {l.loss_tangent or 0:g}))')
@@ -226,7 +241,7 @@ def load(path: str | Path | dict) -> Process:
         d = json.loads(path.read_text()) if path.suffix.lower() == ".json" else tomllib.loads(path.read_text())
     if "layer" not in d:
         raise ValueError(f"{path}: no [[layer]] entries (a layz stack lists its layers top to bottom)")
-    layers = [Layer(name=x["name"], type=x["type"], thickness_um=float(x["thickness_um"]), er=x.get("er"), material=x.get("material"), loss_tangent=x.get("loss_tangent"), gds=x.get("gds"), pads=bool(x.get("pads", False)), zones=bool(x.get("zones", True)), labels=[str(v) for v in x["labels"]] if "labels" in x else _pin_layer(x.get("gds")), x0_mm=x.get("x0_mm")) for x in d["layer"]]
+    layers = [Layer(name=x["name"], type="metal" if x["type"] == "copper" else x["type"], thickness_um=float(x["thickness_um"]), er=x.get("er"), material=x.get("material"), loss_tangent=x.get("loss_tangent"), gds=x.get("gds"), pads=bool(x.get("pads", False)), zones=bool(x.get("zones", True)), labels=[str(v) for v in x["labels"]] if "labels" in x else _pin_layer(x.get("gds")), x0_mm=x.get("x0_mm")) for x in d["layer"]]
     vias = [ViaLayer(gds=v["gds"], top=v["top"], bottom=v["bottom"]) for v in d.get("via", [])]
     return _check(Process(name=d.get("name", Path(path).stem), layers=layers, vias=vias, outline=d.get("outline"), halo_um=float(d.get("halo_um", 200.0))), str(path))
 
@@ -268,7 +283,7 @@ def from_kicad_pcb(pcb_path: str | Path) -> Process | None:
             if isinstance(kv, list) and len(kv) >= 2:
                 d.setdefault(kv[0], kv[1])  # first sublayer of a multi-sublayer dielectric
         t = d.get("type", "")
-        kind = "copper" if t == "copper" else "mask" if "Mask" in t else "dielectric" if t in ("core", "prepreg") or d["name"].startswith("dielectric") else None
+        kind = "metal" if t == "copper" else "mask" if "Mask" in t else "dielectric" if t in ("core", "prepreg") or d["name"].startswith("dielectric") else None
         mm = float(d.get("thickness", 0) or 0)
         if kind is None or mm <= 0:
             continue  # silkscreen, paste, ...
@@ -282,7 +297,7 @@ def kicad_default(cu_names: list[str], board_mm: float) -> Process:
     diel = (board_mm * 1000 - n * 35 - 20) / max(n - 1, 1)
     layers = [Layer("F.Mask", "mask", 10)]
     for i, name in enumerate(cu_names):
-        layers.append(Layer(name, "copper", 35))
+        layers.append(Layer(name, "metal", 35))
         if i < n - 1:
             layers.append(Layer(f"dielectric {i + 1}", "dielectric", diel, material="FR4"))
     layers.append(Layer("B.Mask", "mask", 10))

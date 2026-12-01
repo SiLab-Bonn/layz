@@ -57,7 +57,7 @@ def board(b: dict, stack=None, gds: Path | None = None) -> list[list[str]]:
         if x0 is None:
             unknown.append(l["name"])
             continue
-        frac = metal.get(l["name"], 0.0) / area if l["type"] == "copper" and area else 1.0  # a metal layer: its share of the area
+        frac = metal.get(l["name"], 0.0) / area if l["type"] == "metal" and area else 1.0  # a metal layer: its share of the area
         xx0 = l["thickness_mm"] / x0 * frac
         budget += xx0
         rows.append([f"material budget {l['name']}", f"{100 * xx0:.4f} % X0"])

@@ -91,7 +91,7 @@ def board(b: dict) -> Board:
 
     z, tops = 0.0, {}
     for l in reversed(b["stackup"]):  # from the bottom up
-        if l["type"] == "copper":
+        if l["type"] == "metal":
             tops[l["name"]] = (z, z + l["thickness_mm"])
         z += l["thickness_mm"]
     heights = {f"M{level[name]}": tops[name] for name in names if name in tops}

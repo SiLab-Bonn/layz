@@ -124,32 +124,28 @@ that makes the board HyperLynx simulates returns `{"board": path}`. From
 [designs/ivtx_rdl/flow.py](designs/ivtx_rdl/flow.py):
 
 ```python
-import shutil
 from pathlib import Path
 from layz.drc import analysis as drc_analysis
 from layz.drc import run as drc_run
-from layz.flow import target
+from layz.flow import inputs, target
 
 
 @target
 def setup():
-    """The inputs: Andreas' latest layout and schematic, the RDL's stack."""
-    results = Path(__file__).resolve().parent / "results"  # beside this file, a folder per step
-    inputs = results / "setup" / "inputs"
-    inputs.mkdir(parents=True, exist_ok=True)
-    layout = Path(shutil.copy2("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.gds", inputs))
-    schematic = Path(shutil.copy2("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.kicad_sch", inputs))
-    stack = {"name": "Uni Bonn RDL", "outline": "70/0", "layer": [...], "via": [...]}  # top to bottom, as in docs/stacks.md
-    (results / "setup" / "stack.json").write_text(json.dumps(stack))
-    return {"results": results, "layout": layout, "stack": results / "setup" / "stack.json", "schematic": schematic}
+    """The inputs, where they are: Andreas' layout and schematic; the RDL's stack."""
+    return {
+        "results": Path(__file__).resolve().parent / "results",  # beside this file, a folder per step
+        "layout": Path("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.gds"),
+        "schematic": Path("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.kicad_sch"),
+        "stack": {"name": "Uni Bonn RDL", "outline": "70/0", "layer": [...], "via": [...]},  # top to bottom, as in docs/stacks.md
+    }
 
 
 @target
 def drc():
     """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/uni-bonn-rdl)."""
-    results = Path(__file__).resolve().parent / "results"
-    layout = results / "setup" / "inputs" / "obelix1_ivtx_ladder_v2.gds"
-    checked = drc_run.drc(layout, results / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
+    given = inputs()  # what setup returned: the only place a flow names its files
+    checked = drc_run.drc(given["layout"], given["results"] / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
     drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
 ```
 

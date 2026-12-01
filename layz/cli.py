@@ -3,7 +3,9 @@
     layz --run FLOW [--from STEP] [--to STEP]   run a design's flow, from its first step (a new run)
                                                 or from STEP (the last run resumed there), to its
                                                 last step or to STEP
-    layz --report FLOW                          the last run's report, written again
+    layz --report FLOW                          open the report the last --run of FLOW wrote (its
+                                                report.html, in the browser; its path without a
+                                                display); a run writes its report as it ends
     layz --view FLOW [--step STEP]              a step's output in its tool (KLayout, KiCad,
                                                 ParaView), once the tool and a display are found;
                                                 without --step, the furthest step the last run
@@ -46,7 +48,7 @@ def parser():
     parser = argparse.ArgumentParser(prog="layz", description=__doc__.split("\n", 1)[0], usage=__doc__.split("\n\n")[1])
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--run", metavar="FLOW", help="run the flow (the path to a design's flow.py)")
-    actions.add_argument("--report", metavar="FLOW", help="write the flow's last run's report again")
+    actions.add_argument("--report", metavar="FLOW", help="open the report the flow's last --run wrote (report.html in its results folder)")
     actions.add_argument("--view", metavar="FLOW", help="open a step's output of the flow's last run in its tool")
     actions.add_argument("--doctor", action="store_true", help="the external tools, the display, then the tests")
     parser.add_argument("--from", dest="start", metavar="STEP", help="--run: the first step to run (a later one resumes the last run)")
@@ -83,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.run is not None:
         return flow.run(flow.resolve(args.run), args.start, args.stop)
     if args.report is not None:
-        return flow.report(flow.resolve(args.report))
+        return flow.open_report(flow.resolve(args.report))
     from layz import view
 
     design = flow.resolve(args.view)

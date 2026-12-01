@@ -51,7 +51,6 @@ def _kicad():
     return pcbnew
 
 
-RESISTIVITY = 1.724e-8  # copper bulk resistivity, Ω·m (KiCad's constant)
 
 
 def iu2hyp(iu: float) -> float:
@@ -153,9 +152,9 @@ class HypWriter:
         copper = None
         for l in process.layers:
             t = iu2hyp(l.thickness_um * 1000)
-            if l.type == "copper":
+            if l.type == "metal":
                 copper = l.name
-                self.p(1, '(SIGNAL T=%g P=%g C=%g L="%.20s" M=COPPER)\n' % (t, 0.0, RESISTIVITY, copper))
+                self.p(1, '(SIGNAL T=%g P=%g C=%g L="%.20s" M="%.20s")\n' % (t, 0.0, stackfile.resistivity(l.material), copper, l.material or "Copper"))
             elif l.type == "mask":
                 self.p(1, '(DIELECTRIC T=%g C=%g L="%.20s" M="%.20s")\n' % (t, l.k, l.name, l.material or "Solder Mask"))
             else:

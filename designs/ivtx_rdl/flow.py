@@ -3,18 +3,17 @@
 #
 #   layz --run designs/ivtx_rdl/flow.py             (the HyperLynx steps: on juno or jupiter)
 #
-# The steps run in this file's order. setup copies the inputs and says where the run goes; each
-# step after it names everything it uses itself (its paths, pins, models, every setting:
-# layz.drc.run, layz.lvs.run, layz.hyperlynx.run document them), runs, checks the results against
-# its limits and plots them, in results/<step>/ beside this file.
+# The steps run in this file's order. setup names every file the flow reads (Andreas' layout,
+# schematic and HyperLynx board, the driver and receiver models) and the RDL's stack; the steps
+# after it read them from layz.flow.inputs(), where they are (nothing is copied), name every
+# setting they use (layz.drc.run, layz.lvs.run, layz.hyperlynx.run document them), run, check the
+# results against their limits and plot them, in results/<step>/ beside this file.
 
-import json
-import shutil
 from pathlib import Path
 
 from layz.drc import analysis as drc_analysis
 from layz.drc import run as drc_run
-from layz.flow import target
+from layz.flow import inputs, target
 from layz.gds2hyp import convert as gds2hyp
 from layz.hyperlynx import analysis, plots, run
 from layz.hyperlynx import setup as hyperlynx
@@ -24,63 +23,55 @@ from layz.lvs import run as lvs_run
 
 @target
 def setup():
-    """The inputs: Andreas' latest layout and schematic (copied from /users/aulm/ivtx/RDL/files), the RDL's
-    stack (here), his HyperLynx project and models next to the board HyperLynx simulates; HyperLynx's
-    writable overlay."""
-    results = Path(__file__).resolve().parent / "results"  # beside this file, a folder per step
-
-    # Andreas' latest layout and schematic, copied in from his folder on every run
-    andreas = Path("/users/aulm/ivtx/RDL/files")
-    inputs = results / "setup" / "inputs"
-    inputs.mkdir(parents=True, exist_ok=True)
-    layout = Path(shutil.copy2(andreas / "obelix1_ivtx_ladder_v2.gds", inputs))
-    schematic = Path(shutil.copy2(andreas / "obelix1_ivtx_ladder_v2.kicad_sch", inputs))
-
-    # Andreas' HyperLynx project next to the board (the board step makes it): VRMs, DC sinks and
-    # pin models set in the GUI; the SPICE driver and receiver of the data links
-    project = Path("/users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3.1")
-    board_folder = results / "board"
-    board_folder.mkdir(parents=True, exist_ok=True)
-    for suffix in (".bud", ".bbd", ".pjh"):
-        shutil.copy2(project / f"obelix1_ivtx_ladder_with_nets_v3.1{suffix}", board_folder)
-    shutil.copy2("/users/aulm/iVTX_transmisstion_line/fast_drv.sp", board_folder / "fast_drv.sp")  # what his project names
+    """The inputs, where they are: Andreas' layout and schematic, his HyperLynx board (the v3.0
+    export), the driver and receiver models of the signal-integrity runs; the RDL's stack; where
+    the results go. HyperLynx's writable overlay."""
+    models = Path(__file__).resolve().parents[2] / "tech" / "models"  # layz's drivers and receivers
     hyperlynx.prepare()
-
-    # the RDL's stack, top to bottom (asiclab tech/uni-bonn-rdl, polyimide 6 um): TopPad 8/0 on
-    # the P3 openings, M3 6/0, M2 3/0 (aluminium), the chip's pads 68/0; vias 7/0 (TopPad-M3), 4/0
-    # (V2, M3-M2), 2/0 (V1, M2 onto the chip pads). M1 (1/0) isn't drawn: P1 and the M1 level make
-    # the 7 um between M2 and the pads. To confirm: polyimide er 3.3, TopPad's 0.5 um. Written to
-    # setup/stack.json for the steps after this one
-    stack = {
-        "name": "Uni Bonn RDL, M2 + M3 (obelix1)",
-        "outline": "70/0",
-        "halo_um": 200,
-        "layer": [
-            {"name": "TopPad", "type": "copper", "material": "Aluminium", "thickness_um": 0.5, "gds": "8/0", "pads": True, "zones": False},
-            {"name": "P3", "type": "dielectric", "thickness_um": 5.0, "er": 3.3, "material": "Polyimide"},
-            {"name": "M3", "type": "copper", "material": "Aluminium", "thickness_um": 6.0, "gds": "6/0"},
-            {"name": "P2+P2.5", "type": "dielectric", "thickness_um": 12.0, "er": 3.3, "material": "Polyimide"},
-            {"name": "M2", "type": "copper", "material": "Aluminium", "thickness_um": 6.0, "gds": "3/0"},
-            {"name": "P1+M1", "type": "dielectric", "thickness_um": 7.0, "er": 3.3, "material": "Polyimide"},
-            {"name": "ChipPad", "type": "copper", "material": "Aluminium", "thickness_um": 1.0, "gds": "68/0", "pads": True},
-        ],
-        "via": [
-            {"gds": "7/0", "top": "TopPad", "bottom": "M3"},
-            {"gds": "4/0", "top": "M3", "bottom": "M2"},
-            {"gds": "2/0", "top": "M2", "bottom": "ChipPad"},
-        ],
+    return {
+        "results": Path(__file__).resolve().parent / "results",  # beside this file, a folder per step
+        # Andreas' latest layout and schematic (his RDL folder)
+        "layout": Path("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.gds"),
+        "schematic": Path("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.kicad_sch"),
+        # the board HyperLynx simulates: his KiCad export of the layout, v3.0 (not v3.1, a
+        # prototype), put on the stack below by the board step, until the GDS carries every net
+        "hyperlynx_board": Path("/users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3/obelix_ladder_v3.hyp"),
+        # SPICE models of the links' ends (tech/models): a 3.3 V CMOS driver (50 ohm, 300 ps) and
+        # a 50 ohm termination; the ADC lines' and rst's aggressors: HyperLynx's stock IBIS CMOS
+        "driver": models / "cmos_3v3.sp",
+        "receiver": models / "term_50.sp",
+        "aggressor": "modvsez.ibs",  # in HyperLynx's own Libs/
+        # the RDL's stack, top to bottom (Andreas'): a gold pad layer TopPad 8/0 on the P3
+        # openings, copper M3 6/0 and M2 3/0 between polyimide, the chips' aluminium pads 68/0;
+        # vias 7/0 (TopPad-M3), 4/0 (V2, M3-M2), 2/0 (V1, M2 onto the chip pads). To confirm:
+        # polyimide er 3.3
+        "stack": {
+            "name": "Uni Bonn RDL, M2 + M3 (obelix1)",
+            "outline": "70/0",
+            "halo_um": 200,
+            "layer": [
+                {"name": "TopPad", "type": "metal", "material": "Gold", "thickness_um": 0.5, "gds": "8/0", "pads": True, "zones": False},
+                {"name": "P3", "type": "dielectric", "material": "Polyimide", "thickness_um": 5.0, "er": 3.3},
+                {"name": "M3", "type": "metal", "material": "Copper", "thickness_um": 6.0, "gds": "6/0"},
+                {"name": "P2", "type": "dielectric", "material": "Polyimide", "thickness_um": 10.0, "er": 3.3},
+                {"name": "M2", "type": "metal", "material": "Copper", "thickness_um": 6.0, "gds": "3/0"},
+                {"name": "P1", "type": "dielectric", "material": "Polyimide", "thickness_um": 10.0, "er": 3.3},
+                {"name": "ChipPad", "type": "metal", "material": "Aluminium", "thickness_um": 1.0, "gds": "68/0", "pads": True},
+            ],
+            "via": [
+                {"gds": "7/0", "top": "TopPad", "bottom": "M3"},
+                {"gds": "4/0", "top": "M3", "bottom": "M2"},
+                {"gds": "2/0", "top": "M2", "bottom": "ChipPad"},
+            ],
+        },
     }
-    (results / "setup" / "stack.json").write_text(json.dumps(stack, indent=1))
-
-    return {"results": results, "layout": layout, "stack": results / "setup" / "stack.json", "schematic": schematic}
 
 
 @target
 def drc():
     """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/uni-bonn-rdl)."""
-    results = Path(__file__).resolve().parent / "results"
-    layout = results / "setup" / "inputs" / "obelix1_ivtx_ladder_v2.gds"
-    checked = drc_run.drc(layout, results / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
+    given = inputs()
+    checked = drc_run.drc(given["layout"], given["results"] / "drc", kit="uni-bonn-rdl", suite="main", topcell=None, tile=20000.0)
     drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
 
 
@@ -88,29 +79,24 @@ def drc():
 def lvs():
     """The layout's nets, named by its labels on the pin layers (6/1, 3/1, 8/1, 68/1), against
     the schematic."""
-    results = Path(__file__).resolve().parent / "results"
-    inputs = results / "setup" / "inputs"
-    checked = lvs_run.lvs(inputs / "obelix1_ivtx_ladder_v2.gds", results / "lvs", stack=results / "setup" / "stack.json", schematic=inputs / "obelix1_ivtx_ladder_v2.kicad_sch")
+    given = inputs()
+    checked = lvs_run.lvs(given["layout"], given["results"] / "lvs", stack=given["stack"], schematic=given["schematic"])
     lvs_analysis.findings(checked, out=checked / "summary.csv")
 
 
 @target
 def board():
-    """The board for HyperLynx, its signal nets (40 um wide) as traces: BoardSim simulates
-    pours as no line; supplies stay pours. Then what HyperLynx sees in it (stackup, nets and
-    lengths, VRMs, modelled pins), and the pins their net's copper doesn't reach."""
-    results = Path(__file__).resolve().parent / "results"
-    # the source: Andreas' KiCad export (in his HyperLynx project), until the GDS has a net label
-    # on every net (its labels are on 80/7, the notes layer, today; then: the GDS itself)
-    source = Path("/users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3.1/obelix1_ivtx_ladder_with_nets_v3.1.hyp")
-    board = results / "board" / "obelix1_ivtx_ladder_with_nets_v3.1.hyp"  # the name his project goes with
-    gds2hyp.hyp(source, board, stack=results / "setup" / "stack.json", refill=False, traces="auto", trace_max_width=0.08)
+    """The board for HyperLynx: Andreas' export on the RDL's stack, its signal nets (40 um wide)
+    as traces (BoardSim simulates pours as no line; supplies stay pours). Then what HyperLynx sees
+    in it (stackup, nets and lengths), and the pins their net's copper doesn't reach."""
+    given = inputs()
+    board = given["results"] / "board" / given["hyperlynx_board"].name
+    gds2hyp.hyp(given["hyperlynx_board"], board, stack=given["stack"], refill=False, traces="auto", trace_max_width=0.08)
 
-    # what HyperLynx sees in it: stackup, nets with their lengths, VRMs, modelled pins
-    # (info/info.json); pins their net's copper doesn't reach (more than 25 um away), and copper
-    # on no net
-    run.info(board, results / "board" / "info", license="HyperLynx SI/PI")
-    analysis.connectivity(board, tolerance_m=25e-6, nets=None, out=results / "board" / "connectivity.csv")
+    # what HyperLynx sees in it: stackup, nets with their lengths (info/info.json); pins their
+    # net's copper doesn't reach (more than 25 um away), and copper on no net
+    run.info(board, given["results"] / "board" / "info", license="HyperLynx SI/PI")
+    analysis.connectivity(board, tolerance_m=25e-6, nets=None, out=given["results"] / "board" / "connectivity.csv")
     return {"board": board}
 
 
@@ -120,9 +106,8 @@ def power_integrity():
     connector (VTX2), each chip a load of 3 A; per net the resistance to each pin, drop, current
     density; pin voltages, via currents; the voltage-drop and current-density maps. (PSUB and
     PWell: not yet; their sources have no reference pin.)"""
-    results = Path(__file__).resolve().parent / "results"
-    board = results / "board" / "obelix1_ivtx_ladder_with_nets_v3.1.hyp"
-    out = results / "power_integrity"
+    given = inputs()
+    board, out = given["board"], given["results"] / "power_integrity"
 
     # sources: the connector's pins VTX2.1, 3, 5, 7 (3 V), each with its return pin VTX2.2, 4, 6, 8
     # (simple model: 0 ohm, 2 nH). Loads: each chip draws 3 A, 0.1875 A on each of its 16 supply
@@ -186,9 +171,8 @@ def sparams():
     """4-port S-parameters of each data pair (P, N at the chip, then at the connector), and of CLK
     and CMD to chip 4 (the farthest: the other branches as stubs); insertion and return loss at
     the Nyquist frequency, 80 MHz."""
-    results = Path(__file__).resolve().parent / "results"
-    board = results / "board" / "obelix1_ivtx_ladder_with_nets_v3.1.hyp"
-    out = results / "sparams"
+    given = inputs()
+    board, out = given["board"], given["results"] / "sparams"
 
     # the ports: chip k's data pair D<k> from its pins .101/.102 to the connector VTX2.99+2k,
     # 100+2k; CLK (VTX2.123/124) and CMD (VTX2.121/122) to chip 4's coupling capacitors' line side
@@ -211,22 +195,22 @@ def signal_integrity():
     """Each data pair at 320 Mb/s 8B/10B (order 15): its TDR, eye with loss, crosstalk and jitter, and the
     crosstalk from the ADC lines and rst onto it held low; CLK's waveforms and CMD's eye at every
     chip."""
-    results = Path(__file__).resolve().parent / "results"
-    board = results / "board" / "obelix1_ivtx_ladder_with_nets_v3.1.hyp"
-    out = results / "signal_integrity"
-    library = Path(__file__).resolve().parents[2] / "tech" / "models"  # layz's drivers and receivers
+    given = inputs()
+    board, out = given["board"], given["results"] / "signal_integrity"
+    driver, receiver = str(given["driver"]), str(given["receiver"])  # SPICE models (setup)
+    drv, rcv = given["driver"].stem, given["receiver"].stem  # their subcircuits, named as their files
 
     # TDR of each pair from its S-parameters (the sparams step): a 50 ps step into each port and
     # each end's pair; distance at v = c/sqrt(eps_eff), eps_eff 3.3 (the dielectric's, to agree on)
-    sps = [results / "sparams" / name for name in ("D1", "D2", "D3", "D4", "CLK", "CMD")]
+    sps = [given["results"] / "sparams" / name for name in ("D1", "D2", "D3", "D4", "CLK", "CMD")]
     for sp in sps:
         plots.plot_tdr(sp, out, rise_ps=50.0, er_eff=3.3, name=sp.name)
     analysis.tdr(sps, rise_ps=50.0, er_eff=3.3, out=out / "tdr.csv")
 
     # the data pairs: chip k drives D<k>_P/N from its pins .101/.102 to the connector VTX2, beside
     # its ADC line (k.114 -> VTX2.110+k); rst (VTX2.100) runs past all four
-    adc = [{"driver": f"V{k}.114", "receivers": [f"VTX2.{110 + k}"], "lib": "modvsez.ibs", "device": "MODvsEZIBIS", "model": "3"} for k in (1, 2, 3, 4)]
-    rst = {"driver": "VTX2.100", "receivers": ["V1.100", "V2.100", "V3.100", "V4.100"], "lib": "modvsez.ibs", "device": "MODvsEZIBIS", "model": "3"}
+    adc = [{"driver": f"V{k}.114", "receivers": [f"VTX2.{110 + k}"], "lib": given["aggressor"], "device": "MODvsEZIBIS", "model": "3"} for k in (1, 2, 3, 4)]
+    rst = {"driver": "VTX2.100", "receivers": ["V1.100", "V2.100", "V3.100", "V4.100"], "lib": given["aggressor"], "device": "MODvsEZIBIS", "model": "3"}
     eyes, xts = [], []
     for k in (1, 2, 3, 4):
         pair = f"D{k}"
@@ -234,10 +218,10 @@ def signal_integrity():
         # chip (50 ohm, 300 ps; its input the stimulus, inverted on N), a 50 ohm termination at the
         # connector
         models = {
-            f"V{k}.101": {"lib": str(library / "cmos_3v3.sp"), "device": "cmos_3v3", "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"V{k}.101", "Vcc": "", "Gnd": "Gnd"}},
-            f"V{k}.102": {"lib": str(library / "cmos_3v3.sp"), "device": "cmos_3v3", "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"V{k}.102", "Vcc": "", "Gnd": "Gnd"}},
-            f"VTX2.{99 + 2 * k}": {"lib": str(library / "term_50.sp"), "device": "term_50", "model": "", "io": "input", "ports": {"Vin": f"VTX2.{99 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
-            f"VTX2.{100 + 2 * k}": {"lib": str(library / "term_50.sp"), "device": "term_50", "model": "", "io": "input", "ports": {"Vin": f"VTX2.{100 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
+            f"V{k}.101": {"lib": driver, "device": drv, "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"V{k}.101", "Vcc": "", "Gnd": "Gnd"}},
+            f"V{k}.102": {"lib": driver, "device": drv, "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"V{k}.102", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{99 + 2 * k}": {"lib": receiver, "device": rcv, "model": "", "io": "input", "ports": {"Vin": f"VTX2.{99 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{100 + 2 * k}": {"lib": receiver, "device": rcv, "model": "", "io": "input", "ports": {"Vin": f"VTX2.{100 + 2 * k}", "Vcc": "", "Gnd": "Gnd"}},
         }
         # eye with loss, roughness, crosstalk (traces within 0.5 mm, area fills), Andreas'
         # stimulus: 8B/10B of order 15 at 320 Mb/s (32770 bits, once: some 5 min at 25 ps steps), 1 % of a UI
@@ -325,10 +309,10 @@ def signal_integrity():
     bus_eyes = []
     for name, pin in (("CLK", 123), ("CMD", 121)):
         driver = {
-            f"VTX2.{pin}": {"lib": str(library / "cmos_3v3.sp"), "device": "cmos_3v3", "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"VTX2.{pin}", "Vcc": "", "Gnd": "Gnd"}},
-            f"VTX2.{pin + 1}": {"lib": str(library / "cmos_3v3.sp"), "device": "cmos_3v3", "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"VTX2.{pin + 1}", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{pin}": {"lib": driver, "device": drv, "model": "", "io": "output", "ports": {"Vin": "Stimulus", "Vout": f"VTX2.{pin}", "Vcc": "", "Gnd": "Gnd"}},
+            f"VTX2.{pin + 1}": {"lib": driver, "device": drv, "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"VTX2.{pin + 1}", "Vcc": "", "Gnd": "Gnd"}},
         }
-        receivers = {f"V{k}.{pin + j}": {"lib": str(library / "term_50.sp"), "device": "term_50", "model": "", "io": "input", "ports": {"Vin": f"V{k}.{pin + j}", "Vcc": "", "Gnd": "Gnd"}} for k in (1, 2, 3, 4) for j in (0, 1)}
+        receivers = {f"V{k}.{pin + j}": {"lib": receiver, "device": rcv, "model": "", "io": "input", "ports": {"Vin": f"V{k}.{pin + j}", "Vcc": "", "Gnd": "Gnd"}} for k in (1, 2, 3, 4) for j in (0, 1)}
         coupling = {f"C{base + i}": coupling_f for base in (0, 100, 200, 300) for i in (1, 2, 3, 4)}
         # with loss, roughness, crosstalk (traces within 0.5 mm, area fills), and jitter: 100 ps
         # rms random, 300 ps at 5 MHz sine; CLK an 80 MHz clock (160 Mb/s DDR, to agree on) as

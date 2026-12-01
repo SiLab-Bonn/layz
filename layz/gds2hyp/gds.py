@@ -19,8 +19,8 @@ from pathlib import Path
 import klayout.db as kdb
 
 from layz.connectivity import Connectivity, _ld
+from layz.stack import resistivity
 
-RESISTIVITY = 1.724e-8  # copper bulk resistivity, Ω·m (what KiCad's exporter writes)
 INCH_UM = 25400.0
 
 
@@ -29,8 +29,9 @@ def stackup(process) -> str:
     lines = ["{STACKUP\n"]
     for l in process.layers:
         t = l.thickness_um / INCH_UM
-        if l.type == "copper":
-            lines.append('  (SIGNAL T=%g P=%g C=%g L="%.20s" M=COPPER)\n' % (t, 0.0, RESISTIVITY, l.name))
+        if l.type == "metal":
+            # its own metal's resistivity (aluminium, gold: not copper's)
+            lines.append('  (SIGNAL T=%g P=%g C=%g L="%.20s" M="%.20s")\n' % (t, 0.0, resistivity(l.material), l.name, l.material or "Copper"))
         else:
             lines.append('  (DIELECTRIC T=%g C=%g L="%.20s" M="%.20s")\n' % (t, l.k, l.name, l.material or ("Solder Mask" if l.type == "mask" else "FR4")))
     return "".join(lines) + "}\n\n"

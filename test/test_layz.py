@@ -91,8 +91,8 @@ def test_gds_to_hyp(tmp_path):
     text = hyp.read_text()
     assert text.startswith("{VERSION=2.14}\n{UNITS=ENGLISH LENGTH}\n")
     rows = re.findall(r"\((SIGNAL|DIELECTRIC) T=([\d.e-]+) .*?C=([\d.e-]+) L=\"([^\"]+)\"", text.split("{STACKUP", 1)[1].split("}", 1)[0])
-    layers = [l for l in stack.load(TESTS / "route.toml").layers if l.type in ("copper", "dielectric")]
-    assert [r[0] for r in rows] == ["SIGNAL" if l.type == "copper" else "DIELECTRIC" for l in layers]
+    layers = [l for l in stack.load(TESTS / "route.toml").layers if l.type in ("metal", "dielectric")]
+    assert [r[0] for r in rows] == ["SIGNAL" if l.type == "metal" else "DIELECTRIC" for l in layers]
     assert [float(r[1]) * 25400 for r in rows] == pytest.approx([l.thickness_um for l in layers], rel=1e-4)
     assert [float(r[2]) for r in rows if r[0] == "DIELECTRIC"] == [l.er for l in layers if l.type == "dielectric"]
     assert [r[3] for r in rows] == [l.name for l in layers]
@@ -370,8 +370,8 @@ def test_hyperlynx_touchstone_and_plots(tmp_path):
         assert all(value is not None for row in h.z for value in row)
     # the drop and the current density blue (low) to red (high) behind a linear/log switch; the loss by decade in the density colours
     assert all(spec[s].maps[0].ramp is Ramp.BLUE_RED and spec[s].scales and not spec[s].maps[0].log for s in ("dc_current_density", "dc_voltage_drop"))
-    assert spec["dc_loss_map"].maps[0].log and spec["dc_loss_map"].maps[0].ramp is Ramp.DENSITY and not spec["dc_loss_map"].scales
-    assert spec["dc_current_density"].maps[0].label == "Current density (A/mm²)" and len(spec["dc_current_density"].shapes) == 1
+    assert spec["dc_loss_map"].maps[0].log and spec["dc_loss_map"].maps[0].ramp is Ramp.BLUE_RED and not spec["dc_loss_map"].scales
+    assert spec["dc_current_density"].maps[0].label == "Current density (A/mm²)" and not spec["dc_current_density"].shapes  # no rings: one frame with the other maps
     assert spec["dc_current_density"].maps[0].z[0] == spec["dc_current_density"].maps[0].z[1]  # the row under the pour's edge without a value: its neighbour's
     eye = spec["eye__D1"]  # two-UI windows of the wave as clear traces (Plot.traces), each coloured by how common its path is; the opening outlined and measured
     tr = eye.traces
@@ -713,7 +713,7 @@ def test_report_of_a_run(tmp_path):
     columns = lambda head: [c.replace("<wbr>", "") for c in re.findall(r"<th[^>]*>(.*?)</th>", head)]
     # setup: the inputs (the run's own files named from its folder) and the layout's pins, the stack with the legend's names, the netlist
     assert [columns(h) for h in heads["setup"]] == [["input", "file"], ["layer", "type", "thickness_um", "er", "material", "drawn"], ["net", "pins"]]
-    assert "<td>setup/route.net</td>" in step["setup"] and "<td>board/route.hyp</td>" in step["setup"] and "<td>F.Cu</td><td>copper</td>" in step["setup"] and "<td>Metal 4</td>" in step["setup"] and "<td>U1.1 U2.1</td>" in step["setup"]
+    assert "<td>setup/route.net</td>" in step["setup"] and "board/route.hyp" not in step["setup"].split("<table>")[1] and "<td>F.Cu</td><td>metal</td>" in step["setup"] and "<td>Metal 4</td>" in step["setup"] and "<td>U1.1 U2.1</td>" in step["setup"]
     assert re.search(r"<td>pins</td><td>\d+ in the layout, on \d+ nets</td>", step["setup"])
     # the layout: from above and as solids behind a switch, under its layers' legend and its own pin-labels box; its layers' colours in the page
     assert 'class="layers layout"' in step["setup"] and step["setup"].count('type="radio"') == 3 and step["setup"].count('<svg class="layout"') == 3 and 'class="solid ly ly-M4"' in step["setup"]

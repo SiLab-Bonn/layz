@@ -58,7 +58,7 @@ def gds(path: Path, stack: str | Path) -> dict:
             hull, _ = rings(poly)
             outline += [[a[0], a[1], b[0], b[1]] for a, b in zip(hull, hull[1:] + hull[:1])]
     box = top.dbbox()
-    stackup = [{"name": l.name, "type": l.type, "thickness_mm": l.thickness_um * MM, "er": l.er if l.type != "copper" else None, "material": l.material or ""} for l in process.layers]
+    stackup = [{"name": l.name, "type": l.type, "thickness_mm": l.thickness_um * MM, "er": l.er if l.type != "metal" else None, "material": l.material or ""} for l in process.layers]
     copper = [l.name for l in process.copper]
     count = lambda name: sum(1 for p in polys if p["layer"] == name)
     return {"name": Path(path).name, "kind": "gds", "bbox": [box.left * MM, box.bottom * MM, box.right * MM, box.top * MM], "outline": outline, "stackup": stackup, "copper": copper, "polys": polys, "segs": [], "vias": [], "pins": [], "cuts": cuts, "labels": labels, "stats": {"thickness_mm": sum(l["thickness_mm"] for l in stackup), "size_mm": [box.width() * MM, box.height() * MM], "copper_layers": len(copper), "shapes per layer": {n: count(n) for n in copper}, "via cuts": len(cuts), "labels": len(labels)}}

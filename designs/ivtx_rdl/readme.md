@@ -28,17 +28,21 @@ Each target names its inputs and limits itself, runs, checks and plots into its 
 
 The limits other than the DC drop are first guesses, to be agreed on.
 
-Inputs: only the flow lives here; `setup` copies the design's files from where Andreas keeps
-them, on every run:
+Inputs: only the flow lives here; `setup` names the design's files where Andreas keeps them
+(nothing is copied), and every step reads them from it (`layz.flow.inputs()`):
 
-| File | From |
+| File | Where |
 | --- | --- |
-| `obelix1_ivtx_ladder_v2.gds`, the layout | `/users/aulm/ivtx/RDL` |
-| `obelix1_ivtx_ladder_v2.kicad_sch`, its schematic (the `lvs` target's) | `/users/aulm/ivtx/RDL` |
-| `obelix1_ivtx_ladder_with_nets_v3.1.hyp`, his KiCad export (the board for HyperLynx, for now), with its project (`.bud`, `.bbd`, `.pjh`) | `/users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3.1` |
+| `obelix1_ivtx_ladder_v2.gds`, the layout | `/users/aulm/ivtx/RDL/files` |
+| `obelix1_ivtx_ladder_v2.kicad_sch`, its schematic (the `lvs` target's) | `/users/aulm/ivtx/RDL/files` |
+| `obelix_ladder_v3.hyp`, his KiCad export, v3.0 (the source of the board for HyperLynx, for now; v3.1 was a prototype) | `/users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3` |
+| `cmos_3v3.sp`, `term_50.sp`, the links' driver and receiver | `tech/models` |
+
+The stack is in the flow (Andreas': gold TopPad, copper M3 and M2, polyimide, the chips'
+aluminium pads); the sources, loads and models are set by the flow, not by a HyperLynx project.
 
 Notes from the first runs (November 2026): the export draws every route as pours, which
 BoardSim cannot simulate as lines, so the `board` target writes the 17 signal nets as traces first;
-it also puts the export on the RDL's stack (`tech/uni-bonn-rdl`): its layers named as the GDS's
+it also puts the export on the RDL's stack (the flow's): its layers named as the GDS's
 (TopPad, M3, M2, ChipPad) and its STACKUP the real polyimide one, not KiCad's FR4 placeholder.
 The jittered eye takes several minutes on 50 cores.

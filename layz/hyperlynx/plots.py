@@ -163,7 +163,7 @@ def plot_dc(run: Path, out: Path, ret: Path | None = None, *, drop_scale_mV: tup
         if not pins:
             continue
         v = [float(p["voltage_V"]) for p in pins]
-        points = Points(x=[float(p["x"]) for p in pins], y=[float(p["y"]) for p in pins], values=v, value_label="Pin voltage (V)")
+        points = Points(x=[float(p["x"]) for p in pins], y=[float(p["y"]) for p in pins], values=v, value_label="Pin voltage (V)", ramp=Ramp.BLUE_RED)
         panels.append(_board_plot(name.lower(), f"{name} pins, {', '.join(sorted(side))}: {min(v):.4g} to {max(v):.4g} V, loss {_loss(ports, side):.3g} W", points))
     if panels:
         paths += figures.write(_shown(panels, "dc_pin_voltage", ""), out / "dc_pin_voltage")
@@ -347,7 +347,7 @@ def _net_maps(
 
 
 def _plot_current(maps, out: Path, scale: tuple[float, float] | None = None) -> list[Path]:
-    """Current density per layer (dc_current_density), each layer's highest ringed: the layers
+    """Current density per layer (dc_current_density): the layers
     carrying at least a thousandth of the highest."""
     top = max((np.nanmax(J) for _, _, dens in maps for J, _, _ in dens.values() if np.isfinite(J).any()), default=0.0)
     sides = []
@@ -356,12 +356,9 @@ def _plot_current(maps, out: Path, scale: tuple[float, float] | None = None) -> 
         if not layers:
             continue
         ext = dens[layers[0]][2]
-        ringed = {}
-        for lay in layers:
-            J = dens[lay][0]
-            k = np.unravel_index(np.nanargmax(J), J.shape)
-            ringed[lay] = (ext[0] + (k[1] + 0.5) * (ext[1] - ext[0]) / J.shape[1], ext[2] + (k[0] + 0.5) * (ext[3] - ext[2]) / J.shape[0])
-        sides.append((side, run, _solved(run), {lay: dens[lay][0] / MM**2 for lay in layers}, ext, ringed))
+        # no rings at the maxima: they lie past the board's own edge (another frame than the other
+        # maps); the table gives each layer's highest and where it is
+        sides.append((side, run, _solved(run), {lay: dens[lay][0] / MM**2 for lay in layers}, ext, {}))
     return figures.write(_net_maps("dc_current_density", "Current density", "Current density (A/mm²)", sides, scale=scale), out / "dc_current_density") if sides else []
 
 
@@ -378,7 +375,7 @@ def _plot_loss(maps, out: Path) -> list[Path]:
         with np.errstate(invalid="ignore"):
             grids = {lay: np.where(g[lay] > 0, np.maximum(g[lay] / cell, top * 1e-4), np.nan) for lay in layers}
         sides.append((f"{side}: map total {total:.3g} W, I·ΔV {exact:.3g} W", run, _solved(run), grids, ext, {}))
-    return figures.write(_net_maps("dc_loss_map", "Joule loss density", "Loss density (W/mm²)", sides, log=True, ramp=Ramp.DENSITY, scales=False), out / "dc_loss_map") if sides else []
+    return figures.write(_net_maps("dc_loss_map", "Joule loss density", "Loss density (W/mm²)", sides, log=True, ramp=Ramp.BLUE_RED, scales=False), out / "dc_loss_map") if sides else []
 
 
 def _plot_drop(runs: list[tuple[str, Path]], out: Path, scale_mV: tuple[float, float] | None = None) -> list[Path]:
@@ -652,7 +649,7 @@ def _eye_plot(run: Path, w: dict, ui: float, title: str, *, skip_ui: float, cent
     if traces is not None and "traces" in Plot.__dataclass_fields__ and hasattr(visual, "Traces"):  # vector traces, once layz.visual draws them
         xs, ys, weights = traces
         return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[], series={}, traces=visual.Traces(x=(xs * ui).tolist(), y=_digits(ys).tolist(), weight=_digits(weights).tolist(), ramp=Ramp.BLUE_RED, label="Path density"), y_range=(-span, span), shapes=shapes, notes=notes)
-    return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[], series={}, heatmap=Heatmap(x=(xe * ui).tolist(), y=ye.tolist(), z=hist.T.astype(int).tolist(), label="Samples", log=True), shapes=shapes, notes=notes)
+    return Plot(name=run.name, title=title, x_label="Time (s)", y_label="Voltage (V)", x=[], series={}, heatmap=Heatmap(x=(xe * ui).tolist(), y=ye.tolist(), z=hist.T.astype(int).tolist(), label="Samples", log=True, ramp=Ramp.BLUE_RED), shapes=shapes, notes=notes)
 
 
 def eye_traces(t, v, ui: float, centre: float, *, skip_ui: float, hist: np.ndarray, span: float, count: int = 300, points: int = 250, seed: int = 1):

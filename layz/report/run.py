@@ -241,11 +241,11 @@ def _short(path: str, folder: Path) -> str:
 
 
 def _inputs(run: dict, folder: Path, source: dict | None = None) -> Table:
-    """What the flow's setup named: the flow, its layout, stack and schematic, the board it makes;
-    and the layout's pins (its labels: each names the net of the pad it stands on)."""
+    """What the flow's setup named: the flow and every file it reads (its layout, schematic, the
+    source of its HyperLynx board, models), its stack (in the flow); not the board the flow makes
+    (an output: the mechanical analysis shows it); and the layout's pins (its labels: each names the net of the pad it stands on)."""
     rows = [{"input": "flow", "file": _short(run.get("flow", ""), folder)}]
-    rows += [{"input": k, "file": _short(str(v), folder)} for k, v in run.get("inputs", {}).items()]
-    rows += [{"input": "board", "file": _short(run["board"], folder)}] if run.get("board") and "board" not in run.get("inputs", {}) else []
+    rows += [{"input": k, "file": f"in the flow ({v.get('name', '')})" if isinstance(v, dict) else _short(str(v), folder)} for k, v in run.get("inputs", {}).items()]
     if source is not None:
         labels = [label["text"] for label in source.get("labels", [])]
         rows.append({"input": "pins", "file": f"{len(labels)} in the layout, on {len(set(labels))} nets"})

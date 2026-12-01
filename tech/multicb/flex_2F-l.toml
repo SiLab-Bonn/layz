@@ -23,7 +23,7 @@ material = "Coverlay"
 
 [[layer]]
 name = "F.Cu"           # base copper + button plating
-type = "copper"
+type = "metal"
 thickness_um = 18
 
 [[layer]]
@@ -35,7 +35,7 @@ material = "Polyimide"
 
 [[layer]]
 name = "B.Cu"           # base copper + button plating
-type = "copper"
+type = "metal"
 thickness_um = 18
 
 [[layer]]

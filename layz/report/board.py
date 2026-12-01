@@ -32,7 +32,7 @@ def read(hyp: Path) -> dict:
             outline.append([float(r[k]) * MM for k in ("X1", "Y1", "X2", "Y2")])
         elif s.startswith(("(SIGNAL", "(DIELECTRIC")):
             r = _rec(s)
-            stackup.append({"name": r.get("L", ""), "type": "copper" if s.startswith("(SIGNAL") else "mask" if "Mask" in r.get("L", "") else "dielectric", "thickness_mm": float(r.get("T", 0)) * MM, "er": float(r["C"]) if "C" in r and s.startswith("(DIELECTRIC") else None, "material": r.get("M", "")})
+            stackup.append({"name": r.get("L", ""), "type": "metal" if s.startswith("(SIGNAL") else "mask" if "Mask" in r.get("L", "") else "dielectric", "thickness_mm": float(r.get("T", 0)) * MM, "er": float(r["C"]) if "C" in r and s.startswith("(DIELECTRIC") else None, "material": r.get("M", "")})
         elif s.startswith("(?") and "REF=" in s:
             devices.add(_rec(s)["REF"])
         elif s.startswith("{PADSTACK="):
@@ -86,7 +86,7 @@ def read(hyp: Path) -> dict:
         sh = ps["shapes"][0] if ps["shapes"] else {"layer": "", "w": 0.0, "h": 0.0}
         p.update(layer=sh["layer"], w=sh["w"], h=sh["h"])
 
-    copper = [l["name"] for l in stackup if l["type"] == "copper"]
+    copper = [l["name"] for l in stackup if l["type"] == "metal"]
     order = {name: k for k, name in enumerate(copper)}
     spans = Counter()
     for v in vias:

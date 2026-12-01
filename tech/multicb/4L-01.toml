@@ -21,7 +21,7 @@ material = "Solder Mask"
 
 [[layer]]
 name = "F.Cu"           # TOP: 18 µm + plating
-type = "copper"
+type = "metal"
 thickness_um = 35
 
 [[layer]]
@@ -34,7 +34,7 @@ material = "FR4 prepreg 2x1080"
 
 [[layer]]
 name = "In1.Cu"         # IN2
-type = "copper"
+type = "metal"
 thickness_um = 35
 
 [[layer]]
@@ -47,7 +47,7 @@ material = "FR4 core"
 
 [[layer]]
 name = "In2.Cu"         # IN3
-type = "copper"
+type = "metal"
 thickness_um = 35
 
 [[layer]]
@@ -60,7 +60,7 @@ material = "FR4 prepreg 2x1080"
 
 [[layer]]
 name = "B.Cu"           # BOT: 18 µm + plating
-type = "copper"
+type = "metal"
 thickness_um = 35
 
 [[layer]]
