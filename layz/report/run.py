@@ -170,7 +170,7 @@ def _layouts(run: dict) -> tuple[dict | None, dict | None]:
             log.warn("layz", f"report: no drawing of {path.name}: {e}")
             return None
 
-    source = drawn(lay, lambda: draw.gds(lay, inputs["stack"])) if lay.suffix.lower() in (".gds", ".gds2", ".oas") and inputs.get("stack") else None
+    source = drawn(lay, lambda: draw.gds(lay, inputs["stack"])) if lay.suffix.lower() in (".gds", ".gds2", ".oas") and isinstance(inputs.get("stack"), dict) else None  # a run from before stacks were inline (a stack file named): no drawing
     return source, drawn(hyp, lambda: boardfile.read(hyp))
 
 
@@ -220,7 +220,7 @@ def _facts(b: dict, run: dict) -> Table:
 
     inputs = run.get("inputs", {})
     try:
-        process = stackfile.load(inputs["stack"]) if inputs.get("stack") else None
+        process = stackfile.load(inputs["stack"]) if isinstance(inputs.get("stack"), dict) else None
     except (FileNotFoundError, KeyError):
         process = None
     return Table(["fact", "value"], [{"fact": k, "value": v} for k, v in facts.board(b, process, Path(inputs["layout"]) if inputs.get("layout") else None)])
