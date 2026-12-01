@@ -132,13 +132,17 @@ os_family() {
 }
 
 PKG_UPDATED=
+# dnf's options for every call: a repository that cannot be reached (a third-party one gone stale,
+# e.g. a 404 for its metadata) is skipped with a warning instead of failing the whole command
+DNF_OPTS=(--setopt=skip_if_unavailable=True)
+
 pkg_install() {
     case "$(os_family)" in
         ubuntu | debian)
             [ -n "$PKG_UPDATED" ] || { as_root apt-get update -q && PKG_UPDATED=1; }
             # without recommended extras: only what is asked for (e.g. git without an ssh client)
             as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@" ;;
-        rhel | fedora) as_root dnf install -y "$@" ;;
+        rhel | fedora) as_root dnf "${DNF_OPTS[@]}" install -y "$@" ;;
         arch) as_root pacman -S --needed --noconfirm "$@" ;;
         macos)
             command -v brew >/dev/null || die "install Homebrew first (https://brew.sh), then run this again"

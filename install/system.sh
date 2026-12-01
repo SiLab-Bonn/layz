@@ -70,7 +70,7 @@ newest_python_pkg() {   # the newest python3.X (3.12..3.15) the package manager 
     for v in 3.15 3.14 3.13 3.12; do
         case "$1" in
             apt) apt-cache show "python$v-venv" >/dev/null 2>&1 && { echo "$v"; return; } ;;
-            dnf) dnf list -q "python$v" >/dev/null 2>&1 && { echo "$v"; return; } ;;
+            dnf) dnf "${DNF_OPTS[@]}" list -q "python$v" >/dev/null 2>&1 && { echo "$v"; return; } ;;
         esac
     done
 }
@@ -101,8 +101,8 @@ case "$family" in
         ;;
     rhel)
         # openblas-devel and other build pieces are in the CodeReady Builder repository (crb)
-        if dnf repolist --all -q 2>/dev/null | grep -q "^crb "; then
-            pkg_install dnf-plugins-core >/dev/null && as_root dnf config-manager --set-enabled crb
+        if dnf "${DNF_OPTS[@]}" repolist --all -q 2>/dev/null | grep -q "^crb "; then
+            pkg_install dnf-plugins-core >/dev/null && as_root dnf "${DNF_OPTS[@]}" config-manager --set-enabled crb
         fi
         if python3_ok; then
             group "Python" python3-pip
@@ -114,7 +114,7 @@ case "$family" in
         tools=(cmake gcc-c++ make git-core bzip2 openblas-devel)   # git-core: git without openssh
         command -v curl >/dev/null || tools+=(curl)   # curl-minimal provides it; the full curl would clash
         group "build tools" "${tools[@]}"
-        if dnf list -q gtest-devel >/dev/null 2>&1; then group "FastCap2's build: GoogleTest, Python headers" gtest-devel python3-devel; else skip "FastCap2's GoogleTest: only in EPEL; FasterCap builds without it"; fi
+        if dnf "${DNF_OPTS[@]}" list -q gtest-devel >/dev/null 2>&1; then group "FastCap2's build: GoogleTest, Python headers" gtest-devel python3-devel; else skip "FastCap2's GoogleTest: only in EPEL; FasterCap builds without it"; fi
         group "Rust (gdscheck)" cargo
         # each user's install/paraview.sh unpacks ParaView's own build (EPEL has only 5.11): its libraries
         libs=()
@@ -122,8 +122,8 @@ case "$family" in
         group "libraries of ParaView's own build" "${libs[@]}"
         el="$(. /etc/os-release && echo "${VERSION_ID%%.*}")"
         case "$el" in
-            9) klayout_official "https://www.klayout.org/downloads/RockyLinux_9/klayout-${KLAYOUT}-0.x86_64.rpm" as_root dnf install -y ;;
-            8) klayout_official "https://www.klayout.org/downloads/CentOS_8/klayout-${KLAYOUT}-0.x86_64.rpm" as_root dnf install -y ;;
+            9) klayout_official "https://www.klayout.org/downloads/RockyLinux_9/klayout-${KLAYOUT}-0.x86_64.rpm" as_root dnf "${DNF_OPTS[@]}" install -y ;;
+            8) klayout_official "https://www.klayout.org/downloads/CentOS_8/klayout-${KLAYOUT}-0.x86_64.rpm" as_root dnf "${DNF_OPTS[@]}" install -y ;;
             *) skip "KLayout: klayout.org builds for RHEL 8 and 9 only" ;;
         esac
         ;;
