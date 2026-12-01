@@ -52,7 +52,7 @@ def css() -> str:
         "svg.plot:has(.series:hover) .series:not(:hover) { opacity: .2; }\n"
         ".plot .shape { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 5 4; }\n"
         ".plot .shape.filled { fill: Canvas; stroke-dasharray: none; }\n"
-        ".plot .shape.outline { stroke: var(--quiet); stroke-width: .8; stroke-dasharray: none; }\n"
+        ".plot .shape.outline { fill: color-mix(in srgb, var(--quiet) 35%, Canvas); stroke: none; }\n"
         ".plot .cell { fill: #241F31; font-size: 11px; text-anchor: middle; }\n"
         ".plot .cell.light { fill: #fff; }\n"
     )
@@ -467,8 +467,13 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
             corner, row + (1 if plot.legend_title else 0), label, line=True, marked=not dense and not plot.histogram
         )
         out.append(f'<g class="{cls}">{body}{key if legend else ""}</g>')
-    out += points_out
-    for shape in plot.shapes:
+    # a board's copper (an outline shape: the metal in grey) under the points, every other shape over them
+    under = [shape for shape in plot.shapes if shape.outline]
+    over = [shape for shape in plot.shapes if not shape.outline]
+    for shape in [*under, None, *over]:
+        if shape is None:
+            out += points_out
+            continue
         corners = [(box.px(x.of(sx)), box.py(y.of(sy))) for sx, sy in zip(shape.x, shape.y, strict=True)]
         kind = " filled" if shape.filled else " outline" if shape.outline else ""
         out.append(f'<path class="shape{kind}" d="{_curve(corners)}Z"/>')
@@ -627,7 +632,10 @@ def _margins(
             if titled and plot.traces is not None
             else axes.points_scale(next(points for points in plot.points if points.values is not None))
         )
-        right = 12 + 14 + 22 + max((len(label) for label in scale.labels), default=1) * 7.6 + 22
+        # a board picture: room for six characters (10^-6) whatever its labels, so a run's board
+        # pictures share one frame; any other plot: room for its own longest label
+        widest_label = 6 if plot.board else max((len(label) for label in scale.labels), default=1)
+        right = 12 + 14 + 22 + widest_label * 7.6 + 22
     bottom = 14.0
     if plot.board:
         bottom = 34.0  # the scale bar's room

@@ -129,7 +129,9 @@ class Shape:
     y: list[float]
     label: str = ""
     filled: bool = False
-    outline: bool = False  # a quiet solid line, not dashed: a board's copper under what is plotted on it
+    outline: bool = (
+        False  # a board's copper under what is plotted on it: the metal filled in a quiet grey, under the points
+    )
 
 
 @dataclass(frozen=True)

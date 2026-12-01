@@ -271,13 +271,23 @@ def _panel(
             )
             _bar(fig, ax, mapped, scale)
     for shape in plot.shapes:
+        if shape.outline:  # a board's copper: the metal in grey, under the points (zorder 3)
+            ax.fill(
+                _scaled(shape.x, x.factor),
+                _scaled(shape.y, y.factor),
+                facecolor=palette.quiet(scheme),
+                alpha=0.35,
+                edgecolor="none",
+                zorder=2.4,
+            )
+            continue
         ax.fill(
             _scaled(shape.x, x.factor),
             _scaled(shape.y, y.factor),
             facecolor=palette.paper(scheme) if shape.filled else "none",
-            edgecolor=palette.quiet(scheme) if shape.outline else palette.ink(scheme),
-            linestyle="-" if shape.filled or shape.outline else "--",
-            linewidth=0.4 if shape.outline else 0.6,
+            edgecolor=palette.ink(scheme),
+            linestyle="-" if shape.filled else "--",
+            linewidth=0.6,
             zorder=2.6,
         )
         if shape.label:
