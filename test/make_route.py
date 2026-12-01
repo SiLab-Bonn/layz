@@ -1,4 +1,4 @@
-"""Route test board (stack: test/route.toml): two pads joined by an L-shaped 40 µm route on
+"""Route test board (stack: ROUTE in test/test_layz.py): two pads joined by an L-shaped 40 µm route on
 F.Cu, one via down to an In1.Cu plane, a 3 x 2 mm outline; two nets, named by labels on the
 label layers: SIG (pads and route, 1/1, with pin labels U1.1 and U2.1 on the pads) and GND (via, landing and plane, 2/1). Run: python test/make_route.py"""
 

@@ -13,7 +13,55 @@ from layz.gds2hyp import convert as gds2hyp
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "test"
-RDL = TESTS / "rdl_stack.toml"  # the RDL's stack (designs/ivtx_rdl/flow.py holds its own)
+# the tests' stacks, as a flow.py holds one (no stack files: layz.stack.load takes the dict)
+ROUTE = {'name': 'route test, 4 copper',
+ 'outline': '70/0',
+ 'layer': [{'name': 'F.Cu', 'type': 'metal', 'thickness_um': 35, 'gds': '1/0', 'pads': True},
+           {'name': 'prepreg1', 'type': 'dielectric', 'thickness_um': 100, 'er': 4.2},
+           {'name': 'In1.Cu', 'type': 'metal', 'thickness_um': 18, 'gds': '2/0'},
+           {'name': 'core', 'type': 'dielectric', 'thickness_um': 200, 'er': 4.5},
+           {'name': 'In2.Cu', 'type': 'metal', 'thickness_um': 18, 'gds': '4/0'},
+           {'name': 'prepreg2', 'type': 'dielectric', 'thickness_um': 100, 'er': 4.2},
+           {'name': 'B.Cu', 'type': 'metal', 'thickness_um': 35, 'gds': '5/0'}],
+ 'via': [{'gds': '3/0', 'top': 'F.Cu', 'bottom': 'In1.Cu'}]}
+PLATES = {'name': 'parallel plates, vacuum',
+ 'halo_um': 100,
+ 'layer': [{'name': 'TOP', 'type': 'metal', 'thickness_um': 1, 'gds': '2/0'},
+           {'name': 'gap', 'type': 'dielectric', 'thickness_um': 10, 'er': 1.0},
+           {'name': 'BOT', 'type': 'metal', 'thickness_um': 1, 'gds': '1/0'}]}
+PLATES_DIEL = {'name': 'parallel plates, εr = 4',
+ 'halo_um': 100,
+ 'layer': [{'name': 'TOP', 'type': 'metal', 'thickness_um': 1, 'gds': '2/0'},
+           {'name': 'gap', 'type': 'dielectric', 'thickness_um': 10, 'er': 4.0},
+           {'name': 'BOT', 'type': 'metal', 'thickness_um': 1, 'gds': '1/0'}]}
+RDL = {'name': 'Uni Bonn RDL, M2 + M3 (obelix1)',
+ 'outline': '70/0',
+ 'halo_um': 200,
+ 'layer': [{'name': 'TopPad',
+            'type': 'metal',
+            'material': 'Aluminium',
+            'thickness_um': 0.5,
+            'gds': '8/0',
+            'pads': True,
+            'zones': False},
+           {'name': 'P3', 'type': 'dielectric', 'thickness_um': 5.0, 'er': 3.3, 'material': 'Polyimide'},
+           {'name': 'M3', 'type': 'metal', 'material': 'Aluminium', 'thickness_um': 6.0, 'gds': '6/0'},
+           {'name': 'P2+P2.5',
+            'type': 'dielectric',
+            'thickness_um': 12.0,
+            'er': 3.3,
+            'material': 'Polyimide'},
+           {'name': 'M2', 'type': 'metal', 'material': 'Aluminium', 'thickness_um': 6.0, 'gds': '3/0'},
+           {'name': 'P1+M1', 'type': 'dielectric', 'thickness_um': 7.0, 'er': 3.3, 'material': 'Polyimide'},
+           {'name': 'ChipPad',
+            'type': 'metal',
+            'material': 'Aluminium',
+            'thickness_um': 1.0,
+            'gds': '68/0',
+            'pads': True}],
+ 'via': [{'gds': '7/0', 'top': 'TopPad', 'bottom': 'M3'},
+         {'gds': '4/0', 'top': 'M3', 'bottom': 'M2'},
+         {'gds': '2/0', 'top': 'M2', 'bottom': 'ChipPad'}]}
 
 from layz import kicad as _kicad
 
@@ -44,17 +92,17 @@ def test_stack_heights_from_order():
 
 
 def test_stack_in_kicad_names_keeps_their_order(tmp_path):
-    bad = tmp_path / "bad.toml"
-    bad.write_text('[[layer]]\nname="B.Cu"\ntype="copper"\nthickness_um=1\n[[layer]]\nname="D"\ntype="dielectric"\nthickness_um=1\n[[layer]]\nname="F.Cu"\ntype="copper"\nthickness_um=1\n')
+    bad = {"layer": [{"name": "B.Cu", "type": "metal", "thickness_um": 1}, {"name": "D", "type": "dielectric", "thickness_um": 1}, {"name": "F.Cu", "type": "metal", "thickness_um": 1}]}
     with pytest.raises(ValueError, match="another place"):
         stack.load(bad).kicad_names()
 
 
-def test_stack_rejects_bad_files(tmp_path):
-    bad = tmp_path / "bad.toml"
-    bad.write_text('[[layer]]\nname="a"\ntype="copper"\nthickness_um=1\n[[layer]]\nname="m"\ntype="mask"\nthickness_um=1\n[[layer]]\nname="b"\ntype="copper"\nthickness_um=1\n')
+def test_stack_rejects_bad_stacks(tmp_path):
+    bad = {"layer": [{"name": "a", "type": "metal", "thickness_um": 1}, {"name": "m", "type": "mask", "thickness_um": 1}, {"name": "b", "type": "copper", "thickness_um": 1}]}  # "copper": an older word for metal
     with pytest.raises(ValueError, match="first or last"):
         stack.load(bad)
+    with pytest.raises(TypeError, match="flow"):  # no stack files: a stack is the dict a flow.py holds
+        stack.load("multicb/4L-01")
 
 
 def test_kicad_stackup_round_trip(tmp_path):
@@ -65,10 +113,10 @@ def test_kicad_stackup_round_trip(tmp_path):
     assert [(l.type, l.thickness_um, l.k) for l in back.layers] == [(l.type, pytest.approx(l.thickness_um), l.k) for l in p.layers]
 
 
-@pytest.mark.parametrize("path", sorted((ROOT / "tech").glob("**/*.toml")), ids=lambda p: str(p.relative_to(ROOT / "tech")))
-def test_every_stack_file(path, tmp_path):
-    """Each stack loads, is valid for KiCad, and survives the KiCad stackup round trip."""
-    p = stack.load(path)
+@pytest.mark.parametrize("given", [ROUTE, PLATES, PLATES_DIEL, RDL], ids=["route", "plates", "plates_diel", "rdl"])
+def test_every_stack(given, tmp_path):
+    """Each test stack loads, is valid for KiCad, and survives the KiCad stackup round trip."""
+    p = stack.load(given)
     p.kicad_names()
     pcb = tmp_path / "s.kicad_pcb"
     pcb.write_text("(kicad_pcb\n    (setup\n" + p.kicad_stackup() + "    )\n)\n")
@@ -76,22 +124,16 @@ def test_every_stack_file(path, tmp_path):
     assert [(l.type, round(l.thickness_um, 3), l.k) for l in back.layers] == [(l.type, round(l.thickness_um, 3), l.k) for l in p.layers]
 
 
-@pytest.mark.parametrize("name,total_um", [("multicb/4L-01", 1640), ("multicb/4L-02", 1020), ("multicb/flex_2F-l", 161), ("multicb/flex_2F-a", 187)])
-def test_multicb_totals(name, total_um):
-    """Totals as published by Multi-CB (rigid: plus 2 x 10 µm assumed solder mask)."""
-    assert stack.load(name).thickness_um == pytest.approx(total_um)
-
-
 def test_gds_to_hyp(tmp_path):
     """test/route.gds (two pads, a route, a via, a plane) straight to a .hyp, no KiCad: the
-    STACKUP is test/route.toml's layers, in inches, with their εr and names; the nets, pins and
+    STACKUP is ROUTE's layers, in inches, with their εr and names; the nets, pins and
     devices are the GDS's labels."""
     hyp = tmp_path / "route.hyp"
-    gds2hyp.hyp(TESTS / "route.gds", hyp, stack=TESTS / "route.toml", refill=False, traces="none", trace_max_width=0.08)
+    gds2hyp.hyp(TESTS / "route.gds", hyp, stack=ROUTE, refill=False, traces="none", trace_max_width=0.08)
     text = hyp.read_text()
     assert text.startswith("{VERSION=2.14}\n{UNITS=ENGLISH LENGTH}\n")
     rows = re.findall(r"\((SIGNAL|DIELECTRIC) T=([\d.e-]+) .*?C=([\d.e-]+) L=\"([^\"]+)\"", text.split("{STACKUP", 1)[1].split("}", 1)[0])
-    layers = [l for l in stack.load(TESTS / "route.toml").layers if l.type in ("metal", "dielectric")]
+    layers = [l for l in stack.load(ROUTE).layers if l.type in ("metal", "dielectric")]
     assert [r[0] for r in rows] == ["SIGNAL" if l.type == "metal" else "DIELECTRIC" for l in layers]
     assert [float(r[1]) * 25400 for r in rows] == pytest.approx([l.thickness_um for l in layers], rel=1e-4)
     assert [float(r[2]) for r in rows if r[0] == "DIELECTRIC"] == [l.er for l in layers if l.type == "dielectric"]
@@ -112,9 +154,9 @@ def test_gds_conversions_need_a_label_on_every_net(tmp_path):
     ly.clear_layer(ly.find_layer(1, 1))  # the route's label
     ly.write(str(tmp_path / "bare.gds"))
     with pytest.raises(SystemExit, match="net without a label"):
-        gds2pcb.convert(tmp_path / "bare.gds", tmp_path / "b.kicad_pcb", stack=TESTS / "route.toml", scale_mm_per_um=1.0, drill_shrink_um=10.0, flip_y=True)
+        gds2pcb.convert(tmp_path / "bare.gds", tmp_path / "b.kicad_pcb", stack=ROUTE, scale_mm_per_um=1.0, drill_shrink_um=10.0, flip_y=True)
     with pytest.raises(SystemExit, match="net without a label"):
-        gds2hyp.hyp(tmp_path / "bare.gds", tmp_path / "b.hyp", stack=TESTS / "route.toml", refill=False, traces="none", trace_max_width=0.08)
+        gds2hyp.hyp(tmp_path / "bare.gds", tmp_path / "b.hyp", stack=ROUTE, refill=False, traces="none", trace_max_width=0.08)
 
 
 @needs_fastercap
@@ -124,7 +166,7 @@ def test_pex_and_field_api(tmp_path):
     from layz.pex import analysis, plots
     from layz.pex import run as pex
 
-    caps = pex.capacitance(TESTS / "plates.gds", tmp_path / "pex", stack=TESTS / "plates.toml", cell=None, names={"TOP": ("TOP", 500.0, 500.0), "BOT": ("BOT", 500.0, 500.0)}, nets=None, split_nets=False, solver="fastercap", tolerance=0.01, mesh=0.5, d_coeff=0.5, galerkin=False, amax=None, delaunay_b=0.5, charges=True, stl=False, refill=False)
+    caps = pex.capacitance(TESTS / "plates.gds", tmp_path / "pex", stack=PLATES, cell=None, names={"TOP": ("TOP", 500.0, 500.0), "BOT": ("BOT", 500.0, 500.0)}, nets=None, split_nets=False, solver="fastercap", tolerance=0.01, mesh=0.5, d_coeff=0.5, galerkin=False, amax=None, delaunay_b=0.5, charges=True, stl=False, refill=False)
     rows = analysis.coupling(caps, max_coupling_fF=1000.0, out=caps / "coupling.csv")
     assert rows[0]["mutual_fF"] == pytest.approx(918.8, rel=0.02) and rows[0]["pass"]
     assert (caps / "coupling.csv").exists() and len(analysis.totals(caps, out=None)) == 2
@@ -141,7 +183,7 @@ def test_drc_and_lvs_api(tmp_path):
 
     net = tmp_path / "route.net"
     net.write_text('(export (nets (net (code "1") (name "SIG") (node (ref "U1") (pin "1")) (node (ref "U2") (pin "1"))) (net (code "2") (name "GND"))))')
-    checked = lvs.lvs(TESTS / "route.gds", tmp_path / "lvs", stack=TESTS / "route.toml", schematic=net)
+    checked = lvs.lvs(TESTS / "route.gds", tmp_path / "lvs", stack=ROUTE, schematic=net)
     rows = {r["check"]: r for r in lvs_analysis.findings(checked, out=checked / "summary.csv")}
     assert all(rows[k]["pass"] for k in ("open", "short", "unknown", "floating")) and (checked / "lvs.lyrdb").exists()
     if shutil.which("gdscheck") or (Path.home() / ".cargo/bin/gdscheck").exists():
@@ -234,7 +276,7 @@ def test_lvs_finds_open_short_unknown(tmp_path):
 
     from layz.lvs import compare as lvs
 
-    (tmp_path / "stack.toml").write_text('name = "t"\n[[layer]]\nname = "M3"\ntype = "copper"\nthickness_um = 1\ngds = "6/0"\n[[layer]]\nname = "D"\ntype = "dielectric"\nthickness_um = 5\n[[layer]]\nname = "M2"\ntype = "copper"\nthickness_um = 1\ngds = "3/0"\n[[via]]\ngds = "4/0"\ntop = "M3"\nbottom = "M2"\n')
+    small = {"name": "t", "layer": [{"name": "M3", "type": "metal", "thickness_um": 1, "gds": "6/0"}, {"name": "D", "type": "dielectric", "thickness_um": 5}, {"name": "M2", "type": "metal", "thickness_um": 1, "gds": "3/0"}], "via": [{"gds": "4/0", "top": "M3", "bottom": "M2"}]}
     (tmp_path / "sch.net").write_text('(export (nets (net (code "1") (name "/A") (node (ref "U1") (pin "1")) (node (ref "U2") (pin "1"))) (net (code "2") (name "/B") (node (ref "U1") (pin "2")) (node (ref "U2") (pin "2"))) (net (code "3") (name "/C") (node (ref "U1") (pin "3"))) (net (code "4") (name "/D") (node (ref "U2") (pin "3")))))')
     ly = kdb.Layout()
     ly.dbu = 0.001
@@ -257,9 +299,9 @@ def test_lvs_finds_open_short_unknown(tmp_path):
     ly.write(str(tmp_path / "t.gds"))
     from layz.lvs import run as lvs_run
 
-    checked = lvs_run.lvs(tmp_path / "t.gds", tmp_path / "lvs", stack=tmp_path / "stack.toml", schematic=tmp_path / "sch.net")
+    checked = lvs_run.lvs(tmp_path / "t.gds", tmp_path / "lvs", stack=small, schematic=tmp_path / "sch.net")
     assert (checked / "lvs.lyrdb").exists()
-    nets, labels, _ = lvs.extract(tmp_path / "t.gds", stack.load(tmp_path / "stack.toml"))
+    nets, labels, _ = lvs.extract(tmp_path / "t.gds", stack.load(small))
     findings, stats = lvs.compare(lvs.read_netlist((tmp_path / "sch.net").read_text()), labels)
     kinds = sorted(f.kind for f in findings)
     assert kinds == ["open", "short", "unknown"]
@@ -662,7 +704,7 @@ def _run_folder(tmp_path):
     net.write_text('(export (nets (net (code "1") (name "SIG") (node (ref "U1") (pin "1")) (node (ref "U2") (pin "1"))) (net (code "2") (name "GND"))))')
     hyp = folder / "board" / "route.hyp"
     hyp.parent.mkdir()
-    gds2hyp.hyp(TESTS / "route.gds", hyp, stack=TESTS / "route.toml", refill=False, traces="none", trace_max_width=0.08)
+    gds2hyp.hyp(TESTS / "route.gds", hyp, stack=ROUTE, refill=False, traces="none", trace_max_width=0.08)
     (folder / "board" / "connectivity.csv").write_text("net,pins,unconnected,which\nSIG,2,1,U2.1(0.3mm)\n")
     (folder / "drc").mkdir()  # two rules violated at one place, one of them at another too
     (folder / "drc" / "rules.csv").write_text("rule,violations\nR.width,1\nR.space,2\nR.area,0\n")
@@ -685,7 +727,7 @@ def _run_folder(tmp_path):
         os.utime(power / f"{stem}.json", (1_700_000_000 + k, 1_700_000_000 + k))
     target = lambda name, status, seconds, error=None: {"name": name, "doc": f"The {name} step.", "status": status, "seconds": seconds, "error": error, "log": [0, 0]}
     long_error = "no waveform to pair: " + ", ".join(f"V(U{k}-1)" for k in range(40))
-    run = {"flow": str(tmp_path / "designs" / "demo" / "flow.py"), "started": "2026-01-02 03:04:05", "inputs": {"layout": str(TESTS / "route.gds"), "stack": str(TESTS / "route.toml"), "schematic": str(net)}, "board": str(hyp)}
+    run = {"flow": str(tmp_path / "designs" / "demo" / "flow.py"), "started": "2026-01-02 03:04:05", "inputs": {"layout": str(TESTS / "route.gds"), "stack": ROUTE, "schematic": str(net)}, "board": str(hyp)}
     run["targets"] = [target("setup", "ok", 0.01), target("drc", "errors", 1.5), target("lvs", "errors", 0.5), target("board", "warnings", 12.0), target("power", "errors", 123.4), target("si", "failed", 3.0, long_error), target("later", "pending", None)]
     (folder / "run.json").write_text(json.dumps(run))
     return folder

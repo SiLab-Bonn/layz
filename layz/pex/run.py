@@ -20,7 +20,7 @@ import json
 from pathlib import Path
 
 
-def capacitance(layout: Path, out: Path, *, stack: str | Path | None, cell: str | None, names: dict[str, tuple[str, float, float]], nets: list[str] | None, split_nets: bool, solver: str, tolerance: float, mesh: float, d_coeff: float, galerkin: bool, amax: float | None, delaunay_b: float, charges: bool, stl: bool, refill: bool) -> Path:
+def capacitance(layout: Path, out: Path, *, stack: dict | None, cell: str | None, names: dict[str, tuple[str, float, float]], nets: list[str] | None, split_nets: bool, solver: str, tolerance: float, mesh: float, d_coeff: float, galerkin: bool, amax: float | None, delaunay_b: float, charges: bool, stl: bool, refill: bool) -> Path:
     """The capacitance matrix of the conductors of ``layout`` (a GDS with ``stack``, or a
     .kicad_pcb with stack=None: the board carries its own).
 

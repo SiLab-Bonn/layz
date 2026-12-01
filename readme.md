@@ -38,7 +38,7 @@ Each box is a step of a flow (a target calling that module); the inputs are name
 flowchart LR
     gds@{ shape: card, label: "GDS layout" }
     sch@{ shape: card, label: "KiCad schematic" }
-    stack@{ shape: card, label: "stack .toml" }
+    stack@{ shape: card, label: "stack (in flow.py)" }
     board@{ shape: card, label: "KiCad .kicad_pcb" }
     exthyp@{ shape: card, label: "exported .hyp" }
 
@@ -88,20 +88,17 @@ layz/
 │   ├── svg/              GDS -> SVG (a utility)
 │   ├── report/           a run's report (run.py, drawing.py, board.py, layout.py)
 │   └── cli.py, flow.py, doctor.py, stack.py, figures.py, solvers.py
-├── tech/                 processes: stack file, DRC deck, notes
-│   ├── bonnrdl/
-│   └── multicb/          Multi-CB FR4 and flex buildups
+├── tech/                 DRC decks (bonnrdl/: the Uni Bonn RDL's), driver and receiver models (models/)
 ├── designs/              real designs and their flows (ivtx_rdl: the obelix1 ladder)
 ├── test/                 layz's tests and their small test designs (run by layz --doctor)
-├── docs/                 install, stack file format, images
+├── docs/                 install, the stack's format, images
 ├── install.sh            install layz and its tools, per user, no sudo
 └── install/              system.sh (the system packages, once per machine, by an admin) and
                           the steps install.sh runs: layz, fastercap, gdscheck, paraview, kicad
 ```
 
-A DRC kit is given by name (`kit="bonnrdl"`); a stack as a stack file, by name
-(`stack="multicb/4L-01"`), or as the same content inline in a flow (the RDL's, in its flow.py);
-the format is in [docs/stacks.md](docs/stacks.md).
+A DRC kit is given by name (`kit="bonnrdl"`); a stack is written in the flow.py itself, a dict
+its setup returns (no stack files); the format is in [docs/stacks.md](docs/stacks.md).
 
 ## Flows
 

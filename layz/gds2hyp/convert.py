@@ -454,7 +454,7 @@ def restack(text: str, process) -> str:
     return re.sub(r'"([^"]*)"', lambda m: '"' + names.get(m[1], m[1]) + '"', text)
 
 
-def hyp(source: Path, out: Path, *, stack: str | Path | None, refill: bool, traces: str, trace_max_width: float) -> Path:
+def hyp(source: Path, out: Path, *, stack: dict | None, refill: bool, traces: str, trace_max_width: float) -> Path:
     """A HyperLynx .hyp at ``out`` from ``source``: a GDS (with its ``stack``: layers, stackup,
     net labels; layz.gds2hyp.gds, no KiCad), a .kicad_pcb (with stack=None: the board carries
     its own; KiCad's exporter, in layz's KiCad environment), or a .hyp exported elsewhere (with

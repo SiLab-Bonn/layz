@@ -1,45 +1,39 @@
-"""Process stack files: one TOML file per process (FR4 PCB, RDL, flex), read by every layz tool.
+"""Process stacks: the layers of a process (an FR4 PCB, the RDL, a flex), written in the flow.py that
+uses it, as a dict, and read by every layz tool. There are no stack files: a flow's user defines
+its stack where the flow names its other inputs (its setup), and passes it on.
 
 A stack lists the physical layers top to bottom, each with its thickness; heights (z) are
 derived from the order, never typed. Metal layers (aluminium, copper, gold: their ``material``)
 name the GDS layer they're drawn on, via layers the two metal layers they join; between them the
-insulators (``dielectric``: polyimide, FR4, BCB, ... by their ``material``). From this one description layz writes the KiCad board
-stackup (layz.gds2pcb), the HyperLynx .hyp (layz.gds2hyp) and the FasterCap model (layz.pex),
-so they all carry the same stack; a GDS goes to layz.pex with its stack directly.
+insulators (``dielectric``: polyimide, FR4, BCB, ... by their ``material``). From this one
+description layz writes the KiCad board stackup (layz.gds2pcb), the HyperLynx .hyp
+(layz.gds2hyp) and the FasterCap model (layz.pex), so they all carry the same stack.
 
-    name = "SiLab RDL, 4 copper"     # free text
-    outline = "70/0"                 # GDS layer of the board/die outline (optional)
-    halo_um = 200                    # pex: dielectric slabs extend this far past the copper
+    stack = {
+        "name": "Uni Bonn RDL",        # free text
+        "outline": "70/0",              # GDS layer of the board/die outline (optional)
+        "halo_um": 200,                 # pex: dielectric slabs extend this far past the metal
+        "layer": [                      # top to bottom
+            {"name": "TopPad", "type": "metal", "material": "Gold", "thickness_um": 0.5, "gds": "8/0",
+             "pads": True,              # layz.gds2pcb: shapes in sub-cells become footprint pads
+             "zones": False},           # layz.gds2pcb: top-level shapes become zones (default True)
+            {"name": "P3", "type": "dielectric", "material": "Polyimide", "thickness_um": 5.0,
+             "er": 3.3,                 # relative permittivity (mask, dielectric)
+             "loss_tangent": 0.02},     # optional (Df), written to KiCad
+            {"name": "M3", "type": "metal", "material": "Copper", "thickness_um": 6.0, "gds": "6/0",
+             "labels": ["6/1"]},        # layz.lvs: text layers naming its nets; default: the
+                                        # drawing layer's datatype 1 (6/0 -> 6/1), [] for none
+            ...
+        ],
+        "via": [{"gds": "4/0", "top": "M3", "bottom": "M2"}, ...],
+    }
 
-    [[layer]]                        # top to bottom
-    name = "F.Mask"
-    type = "mask"                    # mask | metal | dielectric
-    thickness_um = 1.0
-    er = 3.3                         # relative permittivity (mask, dielectric)
-    material = "Polyimide"           # optional, written to KiCad and HyperLynx
-    loss_tangent = 0.02              # optional (Df), written to KiCad
-
-    [[layer]]
-    name = "M3"                      # free: the process's own name for this metal
-    type = "metal"                   # its role ("copper", the older word, reads as metal)
-    material = "Aluminium"           # what it is: its resistivity (RESISTIVITY_OHM_M) and X0
-    thickness_um = 6.0
-    gds = "6/0"                      # GDS layer/datatype drawn on this metal layer
-    pads = true                      # layz.gds2pcb: shapes in sub-cells become footprint pads
-    zones = false                    # layz.gds2pcb: top-level shapes become copper zones (default true)
-    labels = ["6/1"]                 # layz.lvs: text layers naming this copper's nets; default:
-                                     # the drawing layer's datatype 1 (6/0 -> 6/1), [] for none;
-                                     # texts on the drawing layer itself always count
-
-    [[via]]
-    gds = "4/0"
-    top = "M3"
-    bottom = "M2"
-
-Units are µm throughout. Masks may only be the first and last layers. Where the stack goes to
-KiCad (layz.gds2pcb, layz.gds2hyp), the copper layers become KiCad's in order, top to
-bottom: F.Cu, In1.Cu, ..., B.Cu (`Process.kicad_names`); a .hyp from a GDS names them as the
-stack does again. Stacks of real PCBs (tech/multicb) simply use KiCad's names.
+A layer's ``type`` is its role: ``metal`` ("copper", the older word, reads as metal),
+``dielectric`` or ``mask``; its ``material`` what it is (a metal's resistivity,
+RESISTIVITY_OHM_M; the material budget's X0). Units are µm throughout. Masks may only be the first
+and last layers. Where the stack goes to KiCad (layz.gds2pcb, layz.gds2hyp), the metal layers
+become KiCad's in order, top to bottom: F.Cu, In1.Cu, ..., B.Cu (`Process.kicad_names`); a .hyp
+from a GDS names them as the stack does again.
 
 This module also reads the stackup out of a .kicad_pcb (the reverse direction), which is how
 layz.pex and layz.gds2hyp get the stack of a KiCad board.
@@ -47,13 +41,7 @@ layz.pex and layz.gds2hyp get the stack of a KiCad board.
 
 from __future__ import annotations
 
-import json
 import re
-
-try:
-    import tomllib
-except ImportError:  # Python < 3.11: layz's KiCad environment runs on KiCad's own Python
-    import tomli as tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -215,34 +203,19 @@ def _pin_layer(gds: str | None) -> list[str]:
     return [f"{gds.split('/')[0]}/1"] if gds else []
 
 
-TECH = Path(__file__).resolve().parents[1] / "tech"  # the repo's processes
-
-
-def resolve(path: str | Path) -> Path:
-    """A stack file, or a process by name: ``multicb/4L-01`` is tech/multicb/4L-01.toml."""
-    p = Path(path)
-    if p.is_file():
-        return p
-    for cand in (TECH / str(path) / "stack.toml", TECH / f"{path}.toml"):
-        if cand.is_file():
-            return cand
-    known = sorted(str(f.relative_to(TECH).with_suffix("")).removesuffix("/stack") for f in TECH.glob("**/*.toml"))
-    raise FileNotFoundError(f"no stack file {path} (or a process: {', '.join(known)})")
-
-
-def load(path: str | Path | dict) -> Process:
-    """A stack: its file (TOML, or the same as JSON), a process by name (resolve), or its content
-    as a dict (a flow's own: {"name", "outline", "halo_um", "layer": [...], "via": [...]})."""
-    if isinstance(path, dict):
-        d, path = path, "<flow>"
-    else:
-        path = resolve(path)
-        d = json.loads(path.read_text()) if path.suffix.lower() == ".json" else tomllib.loads(path.read_text())
+def load(stack: dict | Process) -> Process:
+    """A stack from the dict a flow.py defines ({"name", "outline", "halo_um", "layer": [...],
+    "via": [...]}: the module's docstring), checked; a Process as it is."""
+    if isinstance(stack, Process):
+        return stack
+    if not isinstance(stack, dict):
+        raise TypeError(f"a stack is the dict a flow defines (its setup's), not {stack!r}: layz has no stack files")
+    d, path = stack, "<flow>"
     if "layer" not in d:
-        raise ValueError(f"{path}: no [[layer]] entries (a layz stack lists its layers top to bottom)")
+        raise ValueError(f"{path}: no \"layer\" list (a layz stack lists its layers top to bottom)")
     layers = [Layer(name=x["name"], type="metal" if x["type"] == "copper" else x["type"], thickness_um=float(x["thickness_um"]), er=x.get("er"), material=x.get("material"), loss_tangent=x.get("loss_tangent"), gds=x.get("gds"), pads=bool(x.get("pads", False)), zones=bool(x.get("zones", True)), labels=[str(v) for v in x["labels"]] if "labels" in x else _pin_layer(x.get("gds")), x0_mm=x.get("x0_mm")) for x in d["layer"]]
     vias = [ViaLayer(gds=v["gds"], top=v["top"], bottom=v["bottom"]) for v in d.get("via", [])]
-    return _check(Process(name=d.get("name", Path(path).stem), layers=layers, vias=vias, outline=d.get("outline"), halo_um=float(d.get("halo_um", 200.0))), str(path))
+    return _check(Process(name=d.get("name", "stack"), layers=layers, vias=vias, outline=d.get("outline"), halo_um=float(d.get("halo_um", 200.0))), str(path))
 
 
 # ------------------------------------------------------------------- from a .kicad_pcb

@@ -9,7 +9,7 @@ from pathlib import Path
 MM = 1e-3  # GDS µm -> mm
 
 
-def gds(path: Path, stack: str | Path) -> dict:
+def gds(path: Path, stack: dict) -> dict:
     """The GDS's copper (merged, per layer of the stack), via cuts, labels, outline and the stack."""
     import klayout.db as kdb
 

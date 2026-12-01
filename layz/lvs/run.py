@@ -23,7 +23,7 @@ import json
 from pathlib import Path
 
 
-def lvs(layout: Path, out: Path, *, stack: str | Path, schematic: Path) -> Path:
+def lvs(layout: Path, out: Path, *, stack: dict, schematic: Path) -> Path:
     """Compare ``layout`` (copper, vias and labels of ``stack``) with ``schematic`` (.kicad_sch,
     read with kicad-cli, or its .net netlist)."""
     import klayout.db as kdb

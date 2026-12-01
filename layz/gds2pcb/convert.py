@@ -2,7 +2,7 @@
 """Prototype GDS -> KiCad .kicad_pcb converter, v3.
 
 KiCad needs its own layer names, so the RDL's layers go to KiCad's by their order top to
-bottom, from the stack file; for bonnrdl:
+bottom, from the flow's stack; for the RDL:
 
     8/0  top pads  -> F.Cu    (also the front-side footprint pad layer)
     6/0  M3        -> In1.Cu
@@ -499,7 +499,7 @@ def normalize_layer_block(pcb_path: Path) -> None:
     pcb_path.write_text(text[:start] + KICAD_LAYER_BLOCK + text[end:])
 
 
-def convert(gds: Path, pcb: Path, *, stack: str | Path, scale_mm_per_um: float, drill_shrink_um: float, flip_y: bool) -> Path:
+def convert(gds: Path, pcb: Path, *, stack: dict, scale_mm_per_um: float, drill_shrink_um: float, flip_y: bool) -> Path:
     """A utility: ``gds`` as a KiCad board at ``pcb``, on the layers of ``stack`` (written into the
     board as its stackup), every net named by the GDS's net labels.
 

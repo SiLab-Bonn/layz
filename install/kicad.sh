@@ -15,7 +15,7 @@ TOOLS=${TOOLS:-${XDG_DATA_HOME:-$HOME/.local/share}/layz}
 ENV="$TOOLS/kicad-env"
 # what the KiCad steps import (the rest of layz runs in .layz-env): KiCad's Python may be old
 # (3.9 in KiCad.app, 3.11 in the AppImage), so nothing here needs a newer one
-PACKAGES=("klayout>=0.28" numpy "tomli; python_version < '3.11'")
+PACKAGES=("klayout>=0.28" numpy)
 
 case "$(os_family)" in
     macos)
