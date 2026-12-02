@@ -16,12 +16,14 @@ powerscope.tps, Thermal_<net>.txt ("/" becomes "_"), sources.json, loads.json, s
 import csv
 import os
 
-from common import enum, h, load_job, open_board, say, vrms, write_csv, write_json
+from common import board_net, enum, h, load_job, open_board, say, vrms, write_csv, write_json
 
 job = load_job()
 out = os.path.abspath(job["out"])
 app = open_board(job)
 d, dc = app.Design, app.DCSimulator
+for part in [*job["sources"].values(), *job["loads"].values()]:  # the flow's net names as the board spells them
+    part["net"], part["ref_net"] = board_net(d, part["net"]), board_net(d, part["ref_net"])
 
 
 def pin_of(name, what):

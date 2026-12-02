@@ -60,6 +60,14 @@ def open_board(job: dict):
     return app
 
 
+def board_net(design, name: str) -> str:
+    """The board's own name of a net the job names: as given, else with KiCad's root-sheet slash
+    added or taken off ("/3V_1" on a board exported from KiCad, "3V_1" on one made from a GDS's
+    labels); as given where the board has neither (the caller then says it is missing)."""
+    names = {net.Name for net in design.Nets}  # (FindNet on a missing name logs an error)
+    return next((c for c in (name, "/" + name.lstrip("/"), name.lstrip("/")) if c in names), name)
+
+
 def write_csv(path: str, header: list[str], rows) -> None:
     with open(path, "w", newline="") as f:
         w = csv.writer(f)

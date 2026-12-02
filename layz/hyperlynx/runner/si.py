@@ -13,14 +13,15 @@ crosstalk switches, so those go last, and Apply() resets Crosstalk itself, so it
 
 import os
 
-from common import ENUMS, enum, h, load_job, open_board, save_waves, say, write_json
+from common import ENUMS, board_net, enum, h, load_job, open_board, save_waves, say, write_json
 
 job = load_job()
 out = os.path.abspath(job["out"])
 app = open_board(job)
 d, sim = app.Design, app.Simulator
 
-# the net
+# the net (as the board spells it: "/D1_N" from KiCad, "D1_N" from a GDS)
+job["net"] = board_net(d, job["net"])
 if d.FindNet(job["net"]) is None:
     raise SystemExit(f"no net {job['net']!r}")
 d.SelectNet(job["net"])

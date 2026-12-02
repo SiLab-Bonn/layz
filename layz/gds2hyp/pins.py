@@ -9,8 +9,9 @@ not, found from where the export's pins land on the GDS's pads; every pin is the
 on a pad of its metal.
 
 Only pins worth a label are written: those on a net (not KiCad's EmptyNet or unconnected-(...):
-a pad nothing connects to) and whose REF.PIN is unique (a footprint's repeated pad numbers, such
-as several pads all numbered 0, name no single pin).
+a pad nothing connects to). A number on several pads of one net is one pin of several pads (a
+connector's supply pin, VTX2.7 on four pads): each pad gets it. A number on pads of different
+nets names no single pin and is left out.
 
     python -m layz.gds2hyp.pins EXPORT.hyp LAYOUT.gds OUT.gds B.Cu=68/0:68/2 F.Cu=8/0:8/2
 
@@ -78,7 +79,9 @@ def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, in
         pads[name] = [(q.bbox().center().x * dbu, q.bbox().center().y * dbu) for q in r.each()]
     pins = export_pins(hyp)
     sign, dx, dy, votes = placement(pins, pads)
-    count = collections.Counter(p["pin"] for p in pins)
+    nets_of = collections.defaultdict(set)  # each number's nets: one, a pin (of one or several pads)
+    for p in pins:
+        nets_of[p["pin"]].add(p["net"])
     targets = {name: ly.layer(*number) for name, (_, number) in layers.items()}
     for p in pins:
         gx, gy = p["x"] + dx, sign * p["y"] + dy
@@ -87,8 +90,8 @@ def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, in
             p["written"] = f"no: its layer {p['layer']} is not mapped"
         elif p["net"].startswith(("EmptyNet", "unconnected-")):
             p["written"] = "no: on no net (an unused pad)"
-        elif count[p["pin"]] > 1:
-            p["written"] = f"no: {count[p['pin']]} pads share the number"
+        elif len(nets_of[p["pin"]]) > 1:
+            p["written"] = f"no: the number is on {len(nets_of[p['pin']])} nets"
         elif not regions[p["layer"]].interacting(kdb.Region(kdb.Box(round(gx / dbu) - 1, round(gy / dbu) - 1, round(gx / dbu) + 1, round(gy / dbu) + 1))).count():
             p["written"] = "no: on no pad of its layer"
         else:

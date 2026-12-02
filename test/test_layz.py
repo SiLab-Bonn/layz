@@ -977,7 +977,7 @@ def test_eye_traces():
 
 def test_pin_numbers_from_a_hyperlynx_export(tmp_path):
     """layz.gds2hyp.pins: an export's pins placed on the GDS's pads (one shift, y flipped), each
-    labelled on the pin-number layer; unused pads and repeated numbers left out."""
+    labelled on the pin-number layer; unused pads and a number on two nets left out."""
     from klayout import db
 
     from layz.gds2hyp import pins
@@ -994,10 +994,10 @@ def test_pin_numbers_from_a_hyperlynx_export(tmp_path):
     hyp = ('{PADSTACK=0, 0.0\n  ("B.Cu", 1, 0.004, 0.004, 0.0, M)\n}\n'
            f'{{NET="/A"\n  (PIN {at(0)} R="U1.1" P=0)\n  (PIN {at(1000)} R="U1.2" P=0)\n}}\n'
            f'{{NET="EmptyNet3"\n  (PIN {at(2000)} R="U1.3" P=0)\n}}\n'
-           f'{{NET="/G"\n  (PIN {at(3000)} R="U1.0" P=0)\n  (PIN X=9 Y=9 R="U1.0" P=0)\n}}\n')
+           f'{{NET="/G"\n  (PIN {at(3000)} R="U1.0" P=0)\n}}\n{{NET="/H"\n  (PIN X=9 Y=9 R="U1.0" P=0)\n}}\n')
     (tmp_path / "a.hyp").write_text(hyp)
     rows = pins.label(tmp_path / "a.hyp", tmp_path / "a.gds", tmp_path / "b.gds", {"B.Cu": ((68, 0), (68, 2))})
-    assert {r["pin"]: r["written"] for r in rows} == {"U1.1": "yes", "U1.2": "yes", "U1.3": "no: on no net (an unused pad)", "U1.0": "no: 2 pads share the number"}
+    assert {r["pin"]: r["written"] for r in rows} == {"U1.1": "yes", "U1.2": "yes", "U1.3": "no: on no net (an unused pad)", "U1.0": "no: the number is on 2 nets"}
     out = db.Layout()
     out.read(str(tmp_path / "b.gds"))
     texts = sorted((s.text_string, round(s.text_dpos.x), round(s.text_dpos.y)) for s in out.top_cell().shapes(out.find_layer(68, 2)).each())
