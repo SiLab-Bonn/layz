@@ -1002,3 +1002,16 @@ def test_pin_numbers_from_a_hyperlynx_export(tmp_path):
     out.read(str(tmp_path / "b.gds"))
     texts = sorted((s.text_string, round(s.text_dpos.x), round(s.text_dpos.y)) for s in out.top_cell().shapes(out.find_layer(68, 2)).each())
     assert texts == [("U1.1", 0, 500), ("U1.2", 1000, 500)]
+
+
+def test_pin_numbers_follow_the_schematic():
+    """A part the export numbers as the schematic no longer does takes the schematic's number: the
+    schematic part whose pins meet the same chip pins and named nets (P and N told apart)."""
+    from layz.gds2hyp import pins
+    from layz.lvs.compare import Schematic
+
+    export = [{"pin": "C101.1", "net": "Net-(V2A-CMD_P)"}, {"pin": "C101.2", "net": "/CMD_P"}, {"pin": "V2.121", "net": "Net-(V2A-CMD_P)"},
+              {"pin": "C102.1", "net": "Net-(V2A-CMD_N)"}, {"pin": "C102.2", "net": "/CMD_N"}, {"pin": "V2.122", "net": "Net-(V2A-CMD_N)"}]
+    sch = Schematic({"/CMD_2_N": {("C5", "1"), ("V2", "122")}, "/CMD_N": {("C5", "2")}, "/CMD_2_P": {("C6", "1"), ("V2", "121")}, "/CMD_P": {("C6", "2")}})
+    assert pins.renumber(export, sch) == {"C101": "C6", "C102": "C5"}
+    assert [p["pin"] for p in export][:2] == ["C6.1", "C6.2"] and export[0]["renumbered_from"] == "C101.1"

@@ -13,10 +13,15 @@ a pad nothing connects to). A number on several pads of one net is one pin of se
 connector's supply pin, VTX2.7 on four pads): each pad gets it. A number on pads of different
 nets names no single pin and is left out.
 
-    python -m layz.gds2hyp.pins EXPORT.hyp LAYOUT.gds OUT.gds B.Cu=68/0:68/2 F.Cu=8/0:8/2
+With the layout's schematic, a part the export numbers as the schematic no longer does (parts
+renumbered since the export: its C101 the schematic's C6) takes the schematic's number: the one
+schematic part whose pins meet the same chip and connector pins and the same named nets.
+
+    python -m layz.gds2hyp.pins EXPORT.hyp LAYOUT.gds OUT.gds B.Cu=68/0:68/2 F.Cu=8/0:8/2 [--schematic SCH]
 
 writes OUT.gds: LAYOUT.gds with the labels added (``B.Cu=68/0:68/2``: the export's B.Cu pads are
 the GDS's 68/0, their numbers go on 68/2), and OUT.gds.csv, a row per pin (written or why not).
+SCH: a .kicad_sch (read with kicad-cli) or a KiCad netlist (.net).
 """
 
 from __future__ import annotations
@@ -61,9 +66,56 @@ def placement(pins: list[dict], pads: dict[str, list[tuple[float, float]]]) -> t
     return best
 
 
-def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, int], tuple[int, int]]]) -> list[dict]:
+def renumber(pins: list[dict], schematic) -> dict[str, str]:
+    """{export ref: schematic ref} for the export's parts the schematic (layz.lvs.compare.Schematic)
+    has no part of that name for: the one schematic part, not otherwise used, with the same pin
+    numbers whose every pin's net holds the chip and connector pins the export's does (decoupling
+    islands, which KiCad names per island and the schematic joins, included) and, where the export
+    names the net (not Net-(...) or EmptyNet), the same name. Pins of those parts are renamed in
+    place (``renumbered_from``); a part with no single match is left as it is (said)."""
+    from layz.lvs.compare import norm
+
+    sch_refs = {ref for ref, _ in schematic.pin_net}
+    by_net = collections.defaultdict(set)
+    for p in pins:
+        by_net[p["net"]].add(tuple(p["pin"].split(".", 1)))
+    export_refs = {p["pin"].split(".", 1)[0] for p in pins}
+    used = export_refs & sch_refs
+
+    def fits(eref: str, sref: str) -> bool:
+        epins = {p["pin"].split(".", 1)[1]: p["net"] for p in pins if p["pin"].split(".", 1)[0] == eref}
+        spins = {num: net for (ref, num), net in schematic.pin_net.items() if ref == sref}
+        if epins.keys() != spins.keys():
+            return False
+        for num, enet in epins.items():
+            met = {x for x in by_net[enet] if x[0] != eref and x[0] in sch_refs and not x[0].startswith("C")}
+            if not met <= schematic.nets[spins[num]]:
+                return False
+            if not enet.startswith(("Net-", "EmptyNet")) and norm(enet) != norm(spins[num]):
+                return False
+        return True
+
+    mapping = {}
+    for eref in sorted(export_refs - sch_refs):
+        found = [sref for sref in sorted(sch_refs - used) if fits(eref, sref)]
+        if len(found) == 1:
+            mapping[eref] = found[0]
+            used.add(found[0])
+        else:
+            print(f"{eref}: not in the schematic, {'no' if not found else len(found)} parts of it match: its number kept")
+    for p in pins:
+        ref, num = p["pin"].split(".", 1)
+        if ref in mapping:
+            p["renumbered_from"], p["pin"] = p["pin"], f"{mapping[ref]}.{num}"
+    if mapping:
+        print(f"renumbered as the schematic: {', '.join(f'{a} -> {b}' for a, b in mapping.items())}")
+    return mapping
+
+
+def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, int], tuple[int, int]]], schematic: Path | None = None) -> list[dict]:
     """``gds`` with each wanted pin of ``hyp`` labelled on its pad (``layers``: the export's copper
-    layer -> (the GDS's pad layer, the pin-number layer)), written to ``out``; a row per pin."""
+    layer -> (the GDS's pad layer, the pin-number layer)), written to ``out``; a row per pin. With
+    ``schematic``, parts renumbered since the export take the schematic's numbers (renumber)."""
     import klayout.db as kdb
 
     ly = kdb.Layout()
@@ -78,6 +130,10 @@ def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, in
         regions[name] = r
         pads[name] = [(q.bbox().center().x * dbu, q.bbox().center().y * dbu) for q in r.each()]
     pins = export_pins(hyp)
+    if schematic is not None:
+        from layz.lvs.compare import schematic_netlist
+
+        renumber(pins, schematic_netlist(Path(schematic)))
     sign, dx, dy, votes = placement(pins, pads)
     nets_of = collections.defaultdict(set)  # each number's nets: one, a pin (of one or several pads)
     for p in pins:
@@ -99,7 +155,7 @@ def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, in
             p["written"] = "yes"
     ly.write(str(out))
     with open(f"{out}.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, ["pin", "net", "layer", "gds_x_um", "gds_y_um", "written"], extrasaction="ignore")
+        w = csv.DictWriter(f, ["pin", "renumbered_from", "net", "layer", "gds_x_um", "gds_y_um", "written"], extrasaction="ignore")
         w.writeheader()
         w.writerows(pins)
     done = collections.Counter(p["written"].split(":")[0] for p in pins)
@@ -117,6 +173,12 @@ def _layers(args: list[str]) -> dict[str, tuple[tuple[int, int], tuple[int, int]
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 5:
+    args = sys.argv[1:]
+    sch = None
+    if "--schematic" in args:
+        i = args.index("--schematic")
+        sch = Path(args[i + 1])
+        del args[i : i + 2]
+    if len(args) < 4:
         raise SystemExit(__doc__)
-    label(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), _layers(sys.argv[4:]))
+    label(Path(args[0]), Path(args[1]), Path(args[2]), _layers(args[3:]), sch)
