@@ -41,16 +41,16 @@ def write_hyp(gds: Path, process, hyp: Path, drill_shrink_um: float = 10.0) -> N
     conn = Connectivity(gds, process)
     names, problems = conn.net_names()
     problems += [f"pin label {lab.text!r} at ({lab.x:.1f}, {lab.y:.1f}) µm on {lab.layer} lies on no {conn.names[lab.copper]} copper" for lab in conn.labels if lab.is_pin and lab.net is None]
-    unnamed = sorted(set(conn.nets) - set(names))
-    for net in unnamed:
-        g, box = next(((g, r.bbox()) for g in conn.regions if not (r := conn.shapes(g, net)).is_empty()), (None, None))
-        if g is None:
-            continue  # no shapes
-        c = box.center()
-        problems.append(f"net without a label: {conn.names.get(g, 'via ' + g)} {g} at ({c.x * conn.dbu:.1f}, {c.y * conn.dbu:.1f}) µm")
-    if problems:
+    if problems:  # a short, a label on no copper: the GDS says something wrong
         shown = "\n  ".join(problems[:30]) + (f"\n  ... and {len(problems) - 30} more" if len(problems) > 30 else "")
-        raise SystemExit(f"{gds}: the GDS's net labels don't name every net (put a text with the net's name on the copper's label layer, datatype 1: 6/0 -> 6/1):\n  {shown}")
+        raise SystemExit(f"{gds}: its labels contradict its copper:\n  {shown}")
+    # copper no net label names (a pad nothing connects to, a stray piece): a name of its own, as
+    # KiCad gives one (EmptyNet<n>), so the board keeps it; said in the log
+    unnamed = sorted(n for n in set(conn.nets) - set(names) if any(not conn.shapes(g, n).is_empty() for g in conn.regions))
+    for k, net in enumerate(unnamed):
+        names[net] = f"EmptyNet{k}"
+    if unnamed:
+        print(f"{len(unnamed)} pieces of copper without a net label: named EmptyNet0 .. EmptyNet{len(unnamed) - 1}")
 
     dbu = conn.dbu
     inch = lambda v_db: v_db * dbu / INCH_UM  # database units -> inches

@@ -144,7 +144,8 @@ def test_gds_to_hyp(tmp_path):
     assert text.count("(VIA ") == 1 and text.count('(? REF="') == 2
 
 
-def test_gds_conversions_need_a_label_on_every_net(tmp_path):
+def test_gds_conversions_and_unlabelled_nets(tmp_path):
+    """KiCad's board needs a label on every net; HyperLynx's names unlabelled copper itself."""
     from klayout import db
 
     from layz.gds2pcb import convert as gds2pcb
@@ -155,8 +156,8 @@ def test_gds_conversions_need_a_label_on_every_net(tmp_path):
     ly.write(str(tmp_path / "bare.gds"))
     with pytest.raises(SystemExit, match="net without a label"):
         gds2pcb.convert(tmp_path / "bare.gds", tmp_path / "b.kicad_pcb", stack=ROUTE, scale_mm_per_um=1.0, drill_shrink_um=10.0, flip_y=True)
-    with pytest.raises(SystemExit, match="net without a label"):
-        gds2hyp.hyp(tmp_path / "bare.gds", tmp_path / "b.hyp", stack=ROUTE, refill=False, traces="none", trace_max_width=0.08)
+    gds2hyp.hyp(tmp_path / "bare.gds", tmp_path / "b.hyp", stack=ROUTE, refill=False, traces="none", trace_max_width=0.08)
+    assert '{NET="EmptyNet0"' in (tmp_path / "b.hyp").read_text()  # the route, unlabelled: named as KiCad would
 
 
 @needs_fastercap
@@ -972,3 +973,32 @@ def test_eye_traces():
     assert ys.shape == (50, 250) and xs[0] == 0 and xs[-1] == 2 and 0 <= w.min() and w.max() == 1
     middle = np.abs(ys[:, np.argmin(abs(xs - 1.0))])
     assert middle.min() > 0.9  # open at the centre: every trace near +-1
+
+
+def test_pin_numbers_from_a_hyperlynx_export(tmp_path):
+    """layz.gds2hyp.pins: an export's pins placed on the GDS's pads (one shift, y flipped), each
+    labelled on the pin-number layer; unused pads and repeated numbers left out."""
+    from klayout import db
+
+    from layz.gds2hyp import pins
+
+    ly = db.Layout()
+    ly.dbu = 0.001
+    top = ly.create_cell("TOP")
+    pad = ly.layer(68, 0)
+    for x in (0, 1000, 2000, 3000):  # four 100 um pads, 1 mm apart, at y = 500 um
+        top.shapes(pad).insert(db.DBox(x - 50, 450, x + 50, 550))
+    ly.write(str(tmp_path / "a.gds"))
+    inch = 1 / 25400  # the export: inches, y flipped, shifted by (+5 mm, -2 mm)
+    at = lambda x: f"X={(x - 5000) * inch:.9f} Y={-(500 + 2000) * inch:.9f}"
+    hyp = ('{PADSTACK=0, 0.0\n  ("B.Cu", 1, 0.004, 0.004, 0.0, M)\n}\n'
+           f'{{NET="/A"\n  (PIN {at(0)} R="U1.1" P=0)\n  (PIN {at(1000)} R="U1.2" P=0)\n}}\n'
+           f'{{NET="EmptyNet3"\n  (PIN {at(2000)} R="U1.3" P=0)\n}}\n'
+           f'{{NET="/G"\n  (PIN {at(3000)} R="U1.0" P=0)\n  (PIN X=9 Y=9 R="U1.0" P=0)\n}}\n')
+    (tmp_path / "a.hyp").write_text(hyp)
+    rows = pins.label(tmp_path / "a.hyp", tmp_path / "a.gds", tmp_path / "b.gds", {"B.Cu": ((68, 0), (68, 2))})
+    assert {r["pin"]: r["written"] for r in rows} == {"U1.1": "yes", "U1.2": "yes", "U1.3": "no: on no net (an unused pad)", "U1.0": "no: 2 pads share the number"}
+    out = db.Layout()
+    out.read(str(tmp_path / "b.gds"))
+    texts = sorted((s.text_string, round(s.text_dpos.x), round(s.text_dpos.y)) for s in out.top_cell().shapes(out.find_layer(68, 2)).each())
+    assert texts == [("U1.1", 0, 500), ("U1.2", 1000, 500)]
