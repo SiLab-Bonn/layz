@@ -345,6 +345,47 @@ def _robust_delaunay(self: db.Region, *args):
 
 db.Region.delaunay = _robust_delaunay
 
+WELD_UM = 0.01
+
+
+def weld_panels(geo_files: list[Path], tol_um: float) -> int:
+    """Corners closer than ``tol_um`` made one, across all panel files, and the triangles that
+    collapse dropped. The model's boolean operations leave corners 1 nm apart where two drawings of
+    one arc meet (a pad and the zone fill around it, a via barrel), and FasterCap crashes on the
+    1 nm panels next to 200 mm ones. Returns the number of panels dropped."""
+    cell: dict[tuple[int, int, int], list[tuple[float, float, float]]] = {}
+
+    def weld(p: tuple[float, float, float]) -> tuple[float, float, float]:
+        k = tuple(int(c // tol_um) for c in p)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for q in cell.get((k[0] + dx, k[1] + dy, k[2] + dz), ()):
+                        if max(abs(a - b) for a, b in zip(p, q)) < tol_um:
+                            return q
+        cell.setdefault(k, []).append(p)
+        return p
+
+    dropped = 0
+    for f in geo_files:
+        lines = []
+        for line in f.read_text().splitlines():
+            s = line.split()
+            if s and s[0] in ("T", "Q"):
+                n = 3 if s[0] == "T" else 4
+                pts = [weld(tuple(float(x) for x in s[2 + 3 * i:5 + 3 * i])) for i in range(n)]
+                rest = s[2 + 3 * n:]
+                if len(set(pts)) < n:
+                    if n == 3 or len(set(pts)) < 3:
+                        dropped += 1
+                        continue
+                    pts = list(dict.fromkeys(pts))
+                    s[0] = "T"
+                line = " ".join([s[0], s[1], *(repr(c) for p in pts for c in p), *rest])
+            lines.append(line)
+        f.write_text("\n".join(lines) + "\n")
+    return dropped
+
 
 def build_model(bodies: list[Body], stack: Stack, amax_um2: float, delaunay_b: float):
     from klayout_pex.fastercap.fastercap_model_generator import FasterCapModelBuilder
@@ -531,6 +572,9 @@ def run_flow(args, layout: db.Layout, top: db.Cell, stack: Stack, out: Path, por
     if SNAPPED:
         print(f"note: {SNAPPED} polygon(s) meshed from trapezoids (the triangulator rejected them); exact geometry, coarser start mesh")
     files = gen.write_fastcap(str(out), prefix="m")
+    welded = weld_panels([Path(f) for f in files[1:]], WELD_UM)
+    if welded:
+        print(f"note: dropped {welded} panel(s) with an edge under {WELD_UM * 1000:g} nm (corners welded)")
     lst = Path(files[0])
     print(f"solver input: {lst} ({len(files) - 1} panel files)")
     if args.stl:

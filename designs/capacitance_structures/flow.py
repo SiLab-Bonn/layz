@@ -50,6 +50,6 @@ def capacitance():
     for name, board in given["boards"].items():
         # the board with its measured thicknesses (a copy in results/; the board itself unchanged)
         measured = stack.with_thicknesses(board, given["measured_um"][name.split("_")[0]], out / "boards")
-        caps = run.capacitance(measured, out / name, stack=None, cell=None, names={}, nets=None, split_nets=False, solver="fastercap", tolerance=0.01, mesh=0.5, d_coeff=0.5, galerkin=False, amax=None, delaunay_b=1.0, charges=False, stl=False, refill=True)
+        caps = run.capacitance(measured, out / name, stack=None, cell=None, names={}, nets=None, split_nets=False, solver="fastercap", tolerance=0.01, mesh=0.5, d_coeff=0.5, galerkin=False, amax=None, delaunay_b=0.1, charges=False, stl=False, refill=True)
         analysis.totals(caps, out=caps / "totals.csv")
         plots.matrix(caps, out)

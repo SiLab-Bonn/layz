@@ -46,6 +46,7 @@ def _pcbnew():
 
 MAX_ERROR_NM = 1000  # arc/circle polygonization error
 BARREL_SIDES = 16  # via barrels as 16-gons
+SMOOTH_NM = 1000  # copper outlines smoothed by this much (as fine as the arcs are drawn)
 
 
 # --------------------------------------------------------------------------- geometry
@@ -151,6 +152,14 @@ def load_board(pcb_path: Path, refill: bool) -> tuple[db.Layout, db.Cell, Stack,
                 ps = z.Outline()
                 warnings.append(f"{where} is unfilled; using its outline")
             label(name, z.GetNetname(), insert_polyset(cu_shapes[name], ps))
+
+    # each layer's copper merged and smoothed by 1 µm: a pad and the zone fill around it draw the
+    # same arc with different points, and their union keeps nm-short edges between them (FasterCap
+    # crashes on the 1 nm panels they make next to 200 mm ones)
+    for shapes in cu_shapes.values():
+        merged = db.Region(shapes).merged().smoothed(SMOOTH_NM, False).merged()
+        shapes.clear()
+        shapes.insert(merged)
 
     process = stackfile.from_kicad_pcb(pcb_path)
     if process is None:
