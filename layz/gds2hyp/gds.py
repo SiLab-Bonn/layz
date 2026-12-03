@@ -41,6 +41,7 @@ def write_hyp(gds: Path, process, hyp: Path, drill_shrink_um: float = 10.0) -> N
     conn = Connectivity(gds, process)
     names, problems = conn.net_names()
     problems += [f"pin label {lab.text!r} at ({lab.x:.1f}, {lab.y:.1f}) µm on {lab.layer} lies on no {conn.names[lab.copper]} copper" for lab in conn.labels if lab.is_pin and lab.net is None]
+    problems += conn.part_problems  # a pin number in no part's region, a part name in none
     if problems:  # a short, a label on no copper: the GDS says something wrong
         shown = "\n  ".join(problems[:30]) + (f"\n  ... and {len(problems) - 30} more" if len(problems) > 30 else "")
         raise SystemExit(f"{gds}: its labels contradict its copper:\n  {shown}")

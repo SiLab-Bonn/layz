@@ -21,8 +21,12 @@ description layz writes the KiCad board stackup (layz.gds2pcb), the HyperLynx .h
              "er": 3.3,                 # relative permittivity (mask, dielectric)
              "loss_tangent": 0.02},     # optional (Df), written to KiCad
             {"name": "M3", "type": "metal", "material": "Copper", "thickness_um": 6.0, "gds": "6/0",
-             "labels": ["6/1"]},        # layz.lvs: text layers naming its nets; default: the
+             "labels": ["6/1"],         # layz.lvs: text layers naming its nets; default: the
                                         # drawing layer's datatype 1 (6/0 -> 6/1), [] for none
+             "pin_numbers": ["6/2"],    # its pads' pin numbers: "121" (with a part name), or "V1.121"
+             "part_names": ["6/3"]},    # part names ("V1"): each claims the box drawn around it on
+                                        # this layer, else the smallest placed cell holding it; a
+                                        # pin number takes the name of the smallest one holding it
             ...
         ],
         "via": [{"gds": "4/0", "top": "M3", "bottom": "M2"}, ...],
@@ -89,6 +93,8 @@ class Layer:
     pads: bool = False  # copper only: sub-cell shapes become footprint pads
     zones: bool = True  # copper only: top-level shapes become zones
     labels: list[str] = field(default_factory=list)  # copper only: text layers naming its nets
+    pin_numbers: list[str] = field(default_factory=list)  # metal only: text layers of its pads' pin numbers ("121", or "V1.121")
+    part_names: list[str] = field(default_factory=list)  # metal only: layers of part names ("V1"), each a text and optionally a box around the part
     x0_mm: float | None = None  # radiation length, where its material's (X0_MM) isn't right
     z_um: float = 0.0  # bottom face, filled in by Process (z = 0 at the bottom)
 
@@ -213,7 +219,7 @@ def load(stack: dict | Process) -> Process:
     d, path = stack, "<flow>"
     if "layer" not in d:
         raise ValueError(f"{path}: no \"layer\" list (a layz stack lists its layers top to bottom)")
-    layers = [Layer(name=x["name"], type="metal" if x["type"] == "copper" else x["type"], thickness_um=float(x["thickness_um"]), er=x.get("er"), material=x.get("material"), loss_tangent=x.get("loss_tangent"), gds=x.get("gds"), pads=bool(x.get("pads", False)), zones=bool(x.get("zones", True)), labels=[str(v) for v in x["labels"]] if "labels" in x else _pin_layer(x.get("gds")), x0_mm=x.get("x0_mm")) for x in d["layer"]]
+    layers = [Layer(name=x["name"], type="metal" if x["type"] == "copper" else x["type"], thickness_um=float(x["thickness_um"]), er=x.get("er"), material=x.get("material"), loss_tangent=x.get("loss_tangent"), gds=x.get("gds"), pads=bool(x.get("pads", False)), zones=bool(x.get("zones", True)), labels=[str(v) for v in x["labels"]] if "labels" in x else _pin_layer(x.get("gds")), pin_numbers=[str(v) for v in x.get("pin_numbers", [])], part_names=[str(v) for v in x.get("part_names", [])], x0_mm=x.get("x0_mm")) for x in d["layer"]]
     vias = [ViaLayer(gds=v["gds"], top=v["top"], bottom=v["bottom"]) for v in d.get("via", [])]
     return _check(Process(name=d.get("name", "stack"), layers=layers, vias=vias, outline=d.get("outline"), halo_um=float(d.get("halo_um", 200.0))), str(path))
 

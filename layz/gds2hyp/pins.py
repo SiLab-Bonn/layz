@@ -17,11 +17,13 @@ With the layout's schematic, a part the export numbers as the schematic no longe
 renumbered since the export: its C101 the schematic's C6) takes the schematic's number: the one
 schematic part whose pins meet the same chip and connector pins and the same named nets.
 
-    python -m layz.gds2hyp.pins EXPORT.hyp LAYOUT.gds OUT.gds B.Cu=68/0:68/2 F.Cu=8/0:8/2 [--schematic SCH]
+    python -m layz.gds2hyp.pins EXPORT.hyp LAYOUT.gds OUT.gds B.Cu=68/0:68/2 F.Cu=8/0:8/2 [--schematic SCH] [--parts]
 
 writes OUT.gds: LAYOUT.gds with the labels added (``B.Cu=68/0:68/2``: the export's B.Cu pads are
 the GDS's 68/0, their numbers go on 68/2), and OUT.gds.csv, a row per pin (written or why not).
-SCH: a .kicad_sch (read with kicad-cli) or a KiCad netlist (.net).
+SCH: a .kicad_sch (read with kicad-cli) or a KiCad netlist (.net). --parts: the numbers alone
+("121") and each part's name ("V1") on the part-name layer (x/3), as a layout keeps them when its
+pin numbers sit in a cell placed several times (label's ``parts``).
 """
 
 from __future__ import annotations
@@ -112,10 +114,16 @@ def renumber(pins: list[dict], schematic) -> dict[str, str]:
     return mapping
 
 
-def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, int], tuple[int, int]]], schematic: Path | None = None) -> list[dict]:
+def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, int], tuple[int, int]]], schematic: Path | None = None, parts: bool = False) -> list[dict]:
     """``gds`` with each wanted pin of ``hyp`` labelled on its pad (``layers``: the export's copper
     layer -> (the GDS's pad layer, the pin-number layer)), written to ``out``; a row per pin. With
-    ``schematic``, parts renumbered since the export take the schematic's numbers (renumber)."""
+    ``schematic``, parts renumbered since the export take the schematic's numbers (renumber).
+
+    ``parts``: the pin's number alone ("121") on its pad, and each part's name ("V1") on the
+    part-name layer (the pin-number layer's datatype + 1: 68/2 -> 68/3), at the middle of its pins:
+    alone where the smallest placed cell there holds all its pins and no other part's (a
+    capacitor's own cell), else with a box around its pins (the chips, in one cell together). As
+    layz.connectivity.part_pins reads them back: V1.121."""
     import klayout.db as kdb
 
     ly = kdb.Layout()
@@ -151,8 +159,11 @@ def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, in
         elif not regions[p["layer"]].interacting(kdb.Region(kdb.Box(round(gx / dbu) - 1, round(gy / dbu) - 1, round(gx / dbu) + 1, round(gy / dbu) + 1))).count():
             p["written"] = "no: on no pad of its layer"
         else:
-            top.shapes(targets[p["layer"]]).insert(kdb.Text(p["pin"], kdb.Trans(round(gx / dbu), round(gy / dbu))))
+            text = p["pin"].split(".", 1)[1] if parts else p["pin"]
+            top.shapes(targets[p["layer"]]).insert(kdb.Text(text, kdb.Trans(round(gx / dbu), round(gy / dbu))))
             p["written"] = "yes"
+    if parts:
+        _part_names(ly, top, [p for p in pins if p["written"] == "yes"], layers)
     ly.write(str(out))
     with open(f"{out}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, ["pin", "renumbered_from", "net", "layer", "gds_x_um", "gds_y_um", "written"], extrasaction="ignore")
@@ -161,6 +172,67 @@ def label(hyp: Path, gds: Path, out: Path, layers: dict[str, tuple[tuple[int, in
     done = collections.Counter(p["written"].split(":")[0] for p in pins)
     print(f"placed by {'flipping y and ' if sign < 0 else ''}shifting ({dx:.0f}, {dy:.0f}) um ({votes} of the sampled pins on a pad centre); {done['yes']} of {len(pins)} pins labelled, in {out} (rows: {out}.csv)")
     return pins
+
+
+def _part_names(ly, top, written: list[dict], layers: dict) -> None:
+    """Each part's name on the part-name layer of its pins' metal (pin-number datatype + 1), alone
+    in the smallest placed cell holding all its pins and no other part's, else with a box."""
+    import klayout.db as kdb
+
+    dbu = ly.dbu
+    cells = []
+    it = top.begin_instances_rec()
+    while not it.at_end():
+        box = it.inst_cell().bbox().transformed(it.trans() * it.inst_trans())
+        if not box.empty():
+            cells.append(box)
+        it.next()
+    by_part = collections.defaultdict(list)
+    for p in written:
+        by_part[p["pin"].split(".", 1)[0]].append(p)
+    points = {ref: [kdb.Point(round(p["gds_x_um"] / dbu), round(p["gds_y_um"] / dbu)) for p in ps] for ref, ps in by_part.items()}
+    for ref, ps in by_part.items():
+        number = layers[ps[0]["layer"]][1]
+        target = ly.layer(number[0], number[1] + 1)
+        box = kdb.Box()
+        for q in points[ref]:
+            box += q
+        centre = box.center()
+        others = [q for r, qs in points.items() if r != ref for q in qs]
+        own = [c for c in cells if c.contains(centre)]
+        cell = min(own, key=lambda c: c.area()) if own else None
+        if cell is None or not all(cell.contains(q) for q in points[ref]) or any(cell.contains(q) for q in others):
+            top.shapes(target).insert(box.enlarged(round(50 / dbu)))  # a box around its pins, 50 um out
+        top.shapes(target).insert(kdb.Text(ref, kdb.Trans(centre)))
+
+
+def as_parts(gds: Path, out: Path, numbers: list[tuple[int, int]]) -> int:
+    """A GDS labelled with REF.PIN texts on its pin-number layers (``numbers``: 68/2, 8/2) turned
+    into the numbers alone and each part's name on the part-name layer (label's ``parts``);
+    written to ``out``; the count of pins."""
+    import klayout.db as kdb
+
+    from layz.connectivity import PIN
+
+    ly = kdb.Layout()
+    ly.read(str(gds))
+    top = ly.top_cell()
+    written = []
+    for number in numbers:
+        li = ly.find_layer(*number)
+        if li is None:
+            continue
+        keep = []
+        for sh in list(top.shapes(li).each()):
+            if sh.is_text() and PIN.fullmatch(sh.text_string.strip()):
+                written.append({"pin": sh.text_string.strip(), "layer": f"{number[0]}/{number[1]}", "gds_x_um": sh.text_pos.x * ly.dbu, "gds_y_um": sh.text_pos.y * ly.dbu})
+                keep.append((sh.text_string.strip().split(".", 1)[1], sh.text_pos))
+                top.shapes(li).erase(sh)
+        for text, at in keep:
+            top.shapes(li).insert(kdb.Text(text, kdb.Trans(at)))
+    _part_names(ly, top, written, {f"{n[0]}/{n[1]}": (None, n) for n in numbers})
+    ly.write(str(out))
+    return len(written)
 
 
 def _layers(args: list[str]) -> dict[str, tuple[tuple[int, int], tuple[int, int]]]:
@@ -175,10 +247,13 @@ def _layers(args: list[str]) -> dict[str, tuple[tuple[int, int], tuple[int, int]
 if __name__ == "__main__":
     args = sys.argv[1:]
     sch = None
+    parts = "--parts" in args
+    if parts:
+        args.remove("--parts")
     if "--schematic" in args:
         i = args.index("--schematic")
         sch = Path(args[i + 1])
         del args[i : i + 2]
     if len(args) < 4:
         raise SystemExit(__doc__)
-    label(Path(args[0]), Path(args[1]), Path(args[2]), _layers(args[3:]), sch)
+    label(Path(args[0]), Path(args[1]), Path(args[2]), _layers(args[3:]), sch, parts)

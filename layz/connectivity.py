@@ -5,7 +5,9 @@ layz.gds2pcb and layz.gds2hyp name the board's nets from them.
 A label names the net whose copper its origin lies on. Labels are read from each copper
 layer's label layers (its datatype 1, 6/0 -> 6/1, or what the stack lists as labels = [...])
 and from the copper drawing layers themselves. Its text is a net name ("D4_N", or "/D4_N"), or
-REF.PIN of a schematic pin ("V4.102").
+REF.PIN of a schematic pin ("V4.102"). A metal's pin-number layers (``pin_numbers``) hold pin
+numbers, "102" named by the part whose region holds it (``part_names``: part_pins) or written out
+as "V4.102".
 """
 
 from __future__ import annotations
@@ -38,6 +40,65 @@ def _ld(s: str) -> tuple[int, int]:
     return int(a), int(b)
 
 
+def part_pins(ly, top, process) -> tuple[list[tuple[str, int, int, str, str]], list[str]]:
+    """Each pin-number text of the stack's metals (``pin_numbers``) as REF.PIN, with where it is
+    (database units, in the top cell) and its layers: a number ("121") takes the name of the part
+    whose region holds it, the smallest of them ("V1": V1.121); a REF.PIN text stays as it is. A
+    part's region: the box (or polygon) drawn on its part-name layer around its name's text, else
+    the smallest placed cell (at any depth) holding that text. What could not be named, said."""
+    regions: list[tuple[kdb.Box, str]] = []
+    cells = []  # every placed cell's outline in the top cell, for names without a box
+    it = top.begin_instances_rec()
+    while not it.at_end():
+        box = it.inst_cell().bbox().transformed(it.trans() * it.inst_trans())
+        if not box.empty():
+            cells.append(box)
+        it.next()
+    problems = []
+    for layer in process.copper:
+        for src in layer.part_names:
+            li = ly.find_layer(*_ld(src))
+            if li is None:
+                continue
+            outlines = []
+            texts = []
+            shapes = top.begin_shapes_rec(li)
+            while not shapes.at_end():
+                sh = shapes.shape()
+                if sh.is_text():
+                    texts.append((sh.text_string.strip(), shapes.trans() * kdb.Point(sh.text_pos.x, sh.text_pos.y)))
+                elif sh.is_box() or sh.is_polygon() or sh.is_path():
+                    outlines.append(sh.bbox().transformed(shapes.trans()))
+                shapes.next()
+            for name, at in texts:
+                around = [b for b in outlines if b.contains(at)] or [b for b in cells if b.contains(at)]
+                if not around:
+                    problems.append(f"part name {name!r} at ({at.x * ly.dbu:.1f}, {at.y * ly.dbu:.1f}) µm on {src} has no box around it and lies in no placed cell")
+                    continue
+                regions.append((min(around, key=lambda b: b.area()), name))
+    named = []
+    for layer in process.copper:
+        for src in layer.pin_numbers:
+            li = ly.find_layer(*_ld(src))
+            if li is None:
+                continue
+            shapes = top.begin_shapes_rec(li)
+            while not shapes.at_end():
+                sh = shapes.shape()
+                if sh.is_text():
+                    text, at = sh.text_string.strip(), shapes.trans() * kdb.Point(sh.text_pos.x, sh.text_pos.y)
+                    if not PIN.fullmatch(text):
+                        holding = [(b, name) for b, name in regions if b.contains(at)]
+                        if not holding:
+                            problems.append(f"pin number {text!r} at ({at.x * ly.dbu:.1f}, {at.y * ly.dbu:.1f}) µm on {src} lies in no part's region")
+                            shapes.next()
+                            continue
+                        text = f"{min(holding, key=lambda r: r[0].area())[1]}.{text}"
+                    named.append((text, at.x, at.y, src, layer.gds))
+                shapes.next()
+    return named, problems
+
+
 class Connectivity:
     """The nets of ``gds`` (its top cell, flattened) on the copper and vias of ``process``."""
 
@@ -45,6 +106,8 @@ class Connectivity:
         ly = kdb.Layout()
         ly.read(str(gds))
         top = ly.top_cell()
+        # pin numbers ("121") named by their part ("V1": V1.121), read before the hierarchy goes
+        named_pins, self.part_problems = part_pins(ly, top, process)
         top.flatten(-1, True)  # labels and copper in one coordinate system; boards are small
         self.layout, self.top, self.dbu = ly, top, ly.dbu  # kept: the netlist refers to them
         self.l2n = l2n = kdb.LayoutToNetlist(kdb.RecursiveShapeIterator(ly, top, []))
@@ -68,11 +131,14 @@ class Connectivity:
                 if g in self.copper:
                     l2n.connect(v, self.regions[g])
 
-        # label layers: each copper drawing layer and the stack's label layers
+        # label layers: each copper drawing layer and the stack's label layers (pin-number layers
+        # are read through part_pins: their texts as REF.PIN)
         label_map = [(g, g) for g in self.copper]
+        numbered = {lab for layer in process.copper for lab in layer.pin_numbers}
         for layer in process.copper:
             for lab in layer.labels:
-                label_map.append((lab, layer.gds))
+                if lab not in numbered:
+                    label_map.append((lab, layer.gds))
 
         l2n.extract_netlist()
         self.circuit = circuit = l2n.netlist().circuit_by_name(top.name) or next(l2n.netlist().each_circuit_top_down())
@@ -91,6 +157,12 @@ class Connectivity:
                 p = sh.text_pos
                 net = l2n.probe_net(self.regions[cu], kdb.Point(p.x, p.y))
                 self.labels.append(Label(sh.text_string.strip(), p.x * self.dbu, p.y * self.dbu, lab, cu, net.cluster_id if net is not None else None))
+
+        for text, x_db, y_db, lab, cu in named_pins:
+            if cu not in self.copper:
+                continue
+            net = l2n.probe_net(self.regions[cu], kdb.Point(x_db, y_db))
+            self.labels.append(Label(text, x_db * self.dbu, y_db * self.dbu, lab, cu, net.cluster_id if net is not None else None))
 
     def net_at(self, gds: str, x_um: float, y_um: float) -> int | None:
         """The net (cluster id) of the shape on layer ``gds`` (copper or via) at a point."""

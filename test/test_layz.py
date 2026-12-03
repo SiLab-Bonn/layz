@@ -1015,3 +1015,28 @@ def test_pin_numbers_follow_the_schematic():
     sch = Schematic({"/CMD_2_N": {("C5", "1"), ("V2", "122")}, "/CMD_N": {("C5", "2")}, "/CMD_2_P": {("C6", "1"), ("V2", "121")}, "/CMD_P": {("C6", "2")}})
     assert pins.renumber(export, sch) == {"C101": "C6", "C102": "C5"}
     assert [p["pin"] for p in export][:2] == ["C6.1", "C6.2"] and export[0]["renumbered_from"] == "C101.1"
+
+
+def test_pin_numbers_named_by_their_part(tmp_path):
+    """Pin numbers in a cell placed twice, each placement named by a part name: one in a box, one
+    by its cell alone; read as REF.PIN (layz.connectivity.part_pins)."""
+    from klayout import db
+
+    from layz.connectivity import Connectivity
+
+    ly = db.Layout()
+    ly.dbu = 0.001
+    chip = ly.create_cell("chip")
+    chip.shapes(ly.layer(68, 0)).insert(db.DBox(0, 0, 100, 100))
+    chip.shapes(ly.layer(68, 2)).insert(db.DText("121", 50, 50))
+    top = ly.create_cell("TOP")
+    top.insert(db.DCellInstArray(chip.cell_index(), db.DTrans(db.DVector(0, 0))))
+    top.insert(db.DCellInstArray(chip.cell_index(), db.DTrans(db.DVector(1000, 0))))
+    top.shapes(ly.layer(68, 3)).insert(db.DText("V1", 20, 20))  # V1: its cell is its region
+    top.shapes(ly.layer(68, 3)).insert(db.DBox(950, -50, 1150, 150))  # V2: a box around it
+    top.shapes(ly.layer(68, 3)).insert(db.DText("V2", 1120, 120))
+    top.shapes(ly.layer(68, 2)).insert(db.DText("VTX2.7", 50, 50))  # a full REF.PIN stays as it is
+    ly.write(str(tmp_path / "p.gds"))
+    proc = stack.load({"layer": [{"name": "ChipPad", "type": "metal", "thickness_um": 1, "gds": "68/0", "labels": ["68/1"], "pin_numbers": ["68/2"], "part_names": ["68/3"]}]})
+    conn = Connectivity(tmp_path / "p.gds", proc)
+    assert sorted((l.text, round(l.x), round(l.y)) for l in conn.labels if l.is_pin) == [("V1.121", 50, 50), ("V2.121", 1050, 50), ("VTX2.7", 50, 50)] and conn.part_problems == []

@@ -43,21 +43,21 @@ def setup():
         "aggressor": "modvsez.ibs",  # in HyperLynx's own Libs/
         # the RDL's stack, top to bottom (Andreas'): a gold pad layer TopPad 8/0 on the P3
         # openings, copper M3 6/0 and M2 3/0 between polyimide, the chips' aluminium pads 68/0;
-        # vias 7/0 (TopPad-M3), 4/0 (V2, M3-M2), 2/0 (V1, M2 onto the chip pads). Labels: net
-        # names on x/1, pin numbers (REF.PIN: V1.121, VTX2.1) on x/2 of the pads' metals. To
-        # confirm: polyimide er 3.3
+        # vias 7/0 (TopPad-M3), 4/0 (V2, M3-M2), 2/0 (V1, M2 onto the chip pads). Labels on the pads'
+        # metals: net names on x/1, pin numbers on x/2 ("121", or "V1.121"), part names on x/3
+        # ("V1", in a box around the part or in the part's own cell). To confirm: polyimide er 3.3
         "stack": {
             "name": "Uni Bonn RDL, M2 + M3 (obelix1)",
             "outline": "70/0",
             "halo_um": 200,
             "layer": [
-                {"name": "TopPad", "type": "metal", "material": "Gold", "thickness_um": 0.5, "gds": "8/0", "pads": True, "zones": False, "labels": ["8/1", "8/2"]},
+                {"name": "TopPad", "type": "metal", "material": "Gold", "thickness_um": 0.5, "gds": "8/0", "pads": True, "zones": False, "labels": ["8/1"], "pin_numbers": ["8/2"], "part_names": ["8/3"]},
                 {"name": "P3", "type": "dielectric", "material": "Polyimide", "thickness_um": 5.0, "er": 3.3},
                 {"name": "M3", "type": "metal", "material": "Copper", "thickness_um": 6.0, "gds": "6/0"},
                 {"name": "P2", "type": "dielectric", "material": "Polyimide", "thickness_um": 10.0, "er": 3.3},
                 {"name": "M2", "type": "metal", "material": "Copper", "thickness_um": 6.0, "gds": "3/0"},
                 {"name": "P1", "type": "dielectric", "material": "Polyimide", "thickness_um": 10.0, "er": 3.3},
-                {"name": "ChipPad", "type": "metal", "material": "Aluminium", "thickness_um": 1.0, "gds": "68/0", "pads": True, "labels": ["68/1", "68/2"]},
+                {"name": "ChipPad", "type": "metal", "material": "Aluminium", "thickness_um": 1.0, "gds": "68/0", "pads": True, "labels": ["68/1"], "pin_numbers": ["68/2"], "part_names": ["68/3"]},
             ],
             "via": [
                 {"gds": "7/0", "top": "TopPad", "bottom": "M3"},
