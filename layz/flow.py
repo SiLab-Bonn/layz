@@ -90,6 +90,15 @@ def load(flow: Path) -> dict[str, Callable[[], None]]:
 CURRENT: dict = {}  # the run under way: its run.json record ("run") and what its steps returned ("given")
 
 
+def _plain(value):
+    """A setup's value as run.json keeps it: paths as text, inside dicts and lists too."""
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value if isinstance(value, (str, int, float, bool)) or value is None else str(value)
+
+
 def inputs() -> dict:
     """What this run's steps have returned so far, by name: setup's inputs (every external file a
     flow uses, its stack) and later steps' outputs (the board); a step a run with --from left out
@@ -178,7 +187,7 @@ def run_targets(targets: dict[str, Callable[[], dict | None]], record: Path | No
                 remember(flow, record.parent)
         CURRENT["given"].update({k: v for k, v in out.items() if v is not None})  # for the steps after it (inputs())
         # what setup names, for the report and a later run with --from: paths as text, a stack's content as it is
-        run["inputs"].update({k: v if isinstance(v, (dict, list)) else str(v) for k, v in out.items() if k not in ("results", "board") and v is not None})
+        run["inputs"].update({k: _plain(v) for k, v in out.items() if k not in ("results", "board") and v is not None})
         if out.get("board") is not None:  # the board the flow makes for HyperLynx: an output
             run["board"] = str(out["board"])
         if record is not None:  # its own log, among the step's files

@@ -241,6 +241,22 @@ def _sexp(text: str) -> list:
     return stack[0]
 
 
+def with_thicknesses(pcb: str | Path, thicknesses_um: dict[str, float], out: str | Path) -> Path:
+    """A copy of a .kicad_pcb in the folder ``out`` with layers of its stackup set to other
+    thicknesses (``{"dielectric 2": 1042.0}``: as measured, where the board's file has nominal
+    ones); the rest as it is. Its path."""
+    pcb, out = Path(pcb), Path(out)
+    text = pcb.read_text()
+    for layer, um in thicknesses_um.items():
+        pattern = re.compile(r'(\(layer "' + re.escape(layer) + r'"[^()]*(?:\([^()]*\)[^()]*)*?\(thickness )([\d.]+)')
+        text, n = pattern.subn(lambda m: f"{m.group(1)}{um / 1000:g}", text, count=1)
+        if n != 1:
+            raise SystemExit(f"{pcb.name}: its stackup has no layer {layer!r} to set to {um} um")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / pcb.name).write_text(text)
+    return out / pcb.name
+
+
 def from_kicad_pcb(pcb_path: str | Path) -> Process | None:
     """The board's (stackup ...) as a Process, or None if the board has no stackup."""
     text = Path(pcb_path).read_text()
