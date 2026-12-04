@@ -4,7 +4,7 @@
 #   layz --run designs/ivtx_rdl/flow.py             (the HyperLynx steps: on juno or jupiter)
 #
 # The steps run in this file's order. setup names every file the flow reads (Andreas' layout,
-# schematic and HyperLynx board, the driver and receiver models) and the RDL's stack; the steps
+# schematic, the driver and receiver models) and the RDL's stack; the steps
 # after it read them from layz.flow.inputs(), where they are (nothing is copied), name every
 # setting they use (layz.drc.run, layz.lvs.run, layz.hyperlynx.run document them), run, check the
 # results against their limits and plot them, in results/<step>/ beside this file.
@@ -23,19 +23,18 @@ from layz.lvs import run as lvs_run
 
 @target
 def setup():
-    """The inputs, where they are: Andreas' layout and schematic, his HyperLynx board (the v3.0
-    export), the driver and receiver models of the signal-integrity runs; the RDL's stack; where
-    the results go. HyperLynx's writable overlay."""
+    """The inputs, where they are: Andreas' layout and schematic, the driver and receiver models
+    of the signal-integrity runs; the RDL's stack; where the results go. HyperLynx's writable
+    overlay."""
     models = Path(__file__).resolve().parents[2] / "tech" / "models"  # layz's drivers and receivers
     hyperlynx.prepare()
     return {
         "results": Path(__file__).resolve().parent / "results",  # beside this file, a folder per step
-        # Andreas' latest layout and schematic (his RDL folder)
+        # Andreas' latest layout and schematic (his RDL folder). The layout carries the pads' pin
+        # numbers and part names (8/2, 8/3, 68/2, 68/3), so the board step makes HyperLynx's
+        # board from it
         "layout": Path("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.gds"),
         "schematic": Path("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.kicad_sch"),
-        # the board HyperLynx simulates: his KiCad export of the layout, v3.0 (not v3.1, a
-        # prototype), put on the stack below by the board step, until the GDS carries every net
-        "hyperlynx_board": Path("/users/aulm/HyperLynx/simulations/VTX_Obelix_1/v3/obelix_ladder_v3.hyp"),
         # SPICE models of the links' ends (tech/models): a 3.3 V CMOS driver (50 ohm, 300 ps) and
         # a 50 ohm termination; the ADC lines' and rst's aggressors: HyperLynx's stock IBIS CMOS
         "driver": models / "cmos_3v3.sp",
@@ -87,12 +86,12 @@ def lvs():
 
 @target
 def board():
-    """The board for HyperLynx: Andreas' export on the RDL's stack, its signal nets (40 um wide)
-    as traces (BoardSim simulates pours as no line; supplies stay pours). Then what HyperLynx sees
-    in it (stackup, nets and lengths), and the pins their net's copper doesn't reach."""
+    """The board for HyperLynx, from the layout on the RDL's stack: its parts and pins from the
+    pads' pin numbers and part names, its signal nets (40 um wide) as traces (BoardSim
+    simulates pours as no line; supplies stay pours). Then what HyperLynx sees in it (stackup, nets and lengths), and the pins their net's copper doesn't reach."""
     given = inputs()
-    board = given["results"] / "board" / given["hyperlynx_board"].name
-    gds2hyp.hyp(given["hyperlynx_board"], board, stack=given["stack"], refill=False, traces="auto", trace_max_width=0.08)
+    board = given["results"] / "board" / given["layout"].with_suffix(".hyp").name
+    gds2hyp.hyp(given["layout"], board, stack=given["stack"], refill=False, traces="auto", trace_max_width=0.08)
 
     # what HyperLynx sees in it: stackup, nets with their lengths (info/info.json); pins their
     # net's copper doesn't reach (more than 25 um away), and copper on no net
@@ -177,10 +176,10 @@ def sparams():
 
     # the ports: chip k's data pair D<k> from its pins .101/.102 to the connector VTX2.99+2k,
     # 100+2k; CLK (VTX2.123/124) and CMD (VTX2.121/122) to chip 4's coupling capacitors' line side
-    # (C303/C304 on CLK, C301/C302 on CMD)
+    # (C15/C16 on CLK, C14/C13 on CMD)
     ports = {f"D{k}": [f"V{k}.101", f"V{k}.102", f"VTX2.{99 + 2 * k}", f"VTX2.{100 + 2 * k}"] for k in (1, 2, 3, 4)}
-    ports["CLK"] = ["VTX2.123", "VTX2.124", "C303.2", "C304.2"]
-    ports["CMD"] = ["VTX2.121", "VTX2.122", "C301.2", "C302.2"]
+    ports["CLK"] = ["VTX2.123", "VTX2.124", "C15.2", "C16.2"]
+    ports["CMD"] = ["VTX2.121", "VTX2.122", "C14.2", "C13.2"]
 
     # 1 MHz to 5 GHz, adaptive sweep at medium tolerance, 50 ohm ports, real line models
     runs = [run.sparam(board, out / name, license="HyperLynx SI/PI", pins=pins, fmin=1e6, fmax=5e9, sweep="adaptive", steps=500, steps_per_decade=100, tolerance="medium", reference_impedance=50.0, lossy=True, roughness=True, trapezoid=True, nonfunctional_pads=False) for name, pins in ports.items()]
@@ -302,7 +301,7 @@ def signal_integrity():
         plots.plot_si([real, xt], out, at="VTX2", skip_ui=4, centre_window=0.05, edge_levels=(0.2, 0.8), settle=0.1, name=pair)
 
     # CLK and CMD: from the connector (VTX2.123/124, .121/122) past the four chips' coupling
-    # capacitors (C3/C4, C103/C104, C203/C204, C303/C304 on CLK; C1/C2, C101/C102, ... on CMD) to
+    # capacitors (C3/C4, C7/C8, C11/C12, C15/C16 on CLK; C1/C2, C5/C6, ... on CMD) to
     # their pins k.123/124, k.121/122: a 3.3 V CMOS driver at the connector and a 50 ohm
     # termination at each chip (tech/models); the HyperLynx project has no values for the capacitors (an open): 0.2 nF each, the schematic's
     coupling_f = 0.2e-9  # F
@@ -314,7 +313,7 @@ def signal_integrity():
             f"VTX2.{pin + 1}": {"lib": driver, "device": drv, "model": "", "io": "output", "ports": {"Vin": "Inverted Stimulus", "Vout": f"VTX2.{pin + 1}", "Vcc": "", "Gnd": "Gnd"}},
         }
         receivers = {f"V{k}.{pin + j}": {"lib": receiver, "device": rcv, "model": "", "io": "input", "ports": {"Vin": f"V{k}.{pin + j}", "Vcc": "", "Gnd": "Gnd"}} for k in (1, 2, 3, 4) for j in (0, 1)}
-        coupling = {f"C{base + i}": coupling_f for base in (0, 100, 200, 300) for i in (1, 2, 3, 4)}
+        coupling = {f"C{i}": coupling_f for i in range(1, 17)}
         # with loss, roughness, crosstalk (traces within 0.5 mm, area fills), and jitter: 100 ps
         # rms random, 300 ps at 5 MHz sine; CLK an 80 MHz clock (160 Mb/s DDR, to agree on) as
         # waveforms (HyperLynx makes no eye of a clock), CMD an eye of 160 Mb/s PRBS7
