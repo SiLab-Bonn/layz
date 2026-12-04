@@ -380,9 +380,33 @@ def _words(words: str) -> float:
     return sum(8.0 if c.isupper() or c in "_0123456789" else 6.6 for c in words)
 
 
+def legend_width(names: Sequence[str]) -> float:
+    """The width a legend of ``names`` takes right of its figure: a gap, a swatch, the longest name."""
+    return 16 + 20 + max((_words(name) for name in names), default=0.0) + 4
+
+
+def legend_column(
+    rows: Sequence[tuple[str, str, str]], x: float, y: float, scheme: palette.Scheme | None
+) -> tuple[str, float]:
+    """A legend's column from (``x``, ``y``) down, its rows 20 apart: each row a 14 px swatch, drawn
+    in its ``<g ...>`` with its own paint (attributes, or none), and its name in 12 px (printed in
+    ``scheme``, a serif); and the y under its last row. A layout drawing's legend (``_extras``) and
+    a 3-D section's (``section.legend``) alike."""
+    ink = f' fill="{palette.ink(scheme)}" font-family="serif"' if scheme else ""
+    parts = []
+    for opened, paint, name in rows:
+        swatch = f"M{_n(x)} {_n(y)}H{_n(x + 14)}V{_n(y + 14)}H{_n(x)}Z"
+        parts.append(
+            f'{opened}<path d="{swatch}"{paint}/></g>'
+            f'<text class="key" x="{_n(x + 20)}" y="{_n(y + 12)}" font-size="12"{ink}>{escape(name)}</text>'
+        )
+        y += 20
+    return "".join(parts), y
+
+
 def _aside(keys: Sequence[str]) -> float:
-    """The width a legend of ``keys`` takes right of its drawing: a gap, a swatch, the longest name."""
-    return 16 + 20 + max((_words(title(key)) for key in keys), default=0.0) + 4
+    """The width a legend of ``keys`` takes right of its drawing (``legend_width``)."""
+    return legend_width([title(key) for key in keys])
 
 
 def _extras(
@@ -423,17 +447,18 @@ def _extras(
         parts.append(named(x1 + 10, y1 + 4, f"{length / 1000:g} mm" if length >= 1000 else f"{length:g} µm"))
         low = max(y0, y1) + 12
     if aside:
-        x, y = style.page_figure()[0] - aside + 16, pad + 2
-        for key in reversed(keys):
-            swatch = f"M{_n(x)} {_n(y)}H{_n(x + 14)}V{_n(y + 14)}H{_n(x)}Z"
-            paint = f" {_paint(_light(0.0, 0.0, 1.0), key, scheme)}" if solid else ""
-            opened = (
+        rows = [
+            (
                 _printed(key, scheme, dense, solid=solid)
                 if scheme
-                else f'<g class="{"solid " if solid else ""}ly ly-{palette.css_name(key)}">'
+                else f'<g class="{"solid " if solid else ""}ly ly-{palette.css_name(key)}">',
+                f" {_paint(_light(0.0, 0.0, 1.0), key, scheme)}" if solid else "",
+                title(key),
             )
-            parts.append(f'{opened}<path d="{swatch}"{paint}/></g>{named(x + 20, y + 12, title(key))}')
-            y += 20
+            for key in reversed(keys)
+        ]
+        column, y = legend_column(rows, style.page_figure()[0] - aside + 16, pad + 2, scheme)
+        parts.append(column)
         low = max(low, y + pad)
     return "".join(parts), low
 

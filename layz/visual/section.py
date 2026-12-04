@@ -18,6 +18,7 @@ published cross-sections (``BEOL``), the metals spread evenly over it.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -26,47 +27,59 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import palette
+from PIL import Image
+
+from . import layout, palette, style
+
+# a section's colours (owner, 2026-12-04): GNOME's Adwaita palette (palette.Hue), the doped silicon
+# the darker the higher its doping, n in the reds and p in the blues (a diffusion shade 5, a well 4,
+# a deep well 3, a substrate 2, a low-dose layer 1); the gates green; every metal one grey and
+# every dielectric one tan; each look's title its row in the scene's legend (``legend``)
+GREY = {"color": palette.Hue.DARK.shade(1), "title": "Metal"}
+TAN = {"color": "#F4EDD3", "title": "Oxide"}  # the owner's light tan (Adwaita's browns too dark)
+N_PLUS = {"color": palette.Hue.RED.shade(5), "title": "N+ diffusion"}
+P_PLUS = {"color": palette.Hue.BLUE.shade(5), "title": "P+ diffusion"}
+N_WELL = {"color": palette.Hue.RED.shade(4), "title": "N-well"}
+P_WELL = {"color": palette.Hue.BLUE.shade(4), "title": "P-well"}
+DEEP_N = {"color": palette.Hue.RED.shade(3), "title": "Deep n-well"}
+DEEP_P = {"color": palette.Hue.BLUE.shade(3), "title": "Deep p-well"}
+LOW_N = {"color": palette.Hue.RED.shade(1), "title": "Low-dose n layer"}
+GATE = {"color": palette.Hue.GREEN.shade(4), "title": "Gate"}
+# the legend's order: a chip's from its top down; a title not in it (a scene's own block) after the gate
+ORDER = (
+    "Oxide",
+    "Metal",
+    "Gate",
+    "N+ diffusion",
+    "P+ diffusion",
+    "N-well",
+    "P-well",
+    "Deep n-well",
+    "Deep p-well",
+    "Low-dose n layer",
+    "Low-dose p silicon",
+    "P substrate",
+)
 
 
-def _tone(key: str) -> str:
-    """A layer's colour as a layout drawing gives it (``palette.layer``: the light page's fill), so a
-    3-D stack's layers are the colours of every other drawing of them (owner, 2026-12-04)."""
-    return palette.layer(key).fill(palette.Scheme.LIGHT)
-
-
-# the layers the palette colours take its colours; the others (a p-well, a capacitor's plate, a pad)
-# and the materials theirs
+# a die's layers whole (``nominal_stack``), in a section's colours, the wells partly clear
 FIXED = {
-    "OD": {"color": _tone("OD"), "roughness": 0.6},
-    "PO": {"color": _tone("PO"), "roughness": 0.55},
-    "CO": {"color": _tone("CO"), "metallic": 0.5, "roughness": 0.4},
-    "NW": {"color": _tone("NW"), "roughness": 0.7, "alpha": 0.55},
-    "PW": {"color": "#D08770", "roughness": 0.7, "alpha": 0.35},
-    "DNW": {"color": _tone("DNW"), "roughness": 0.7, "alpha": 0.45},
-    "NP": {"color": _tone("NP"), "roughness": 0.7, "alpha": 0.6},
-    "PP": {"color": _tone("PP"), "roughness": 0.7, "alpha": 0.6},
-    "MIM": {"color": "#EBCB8B", "metallic": 0.6, "roughness": 0.35},
-    "DPW": {"color": "#D08770", "roughness": 0.7, "alpha": 0.45},
-    "NLAYER": {"color": "#88C0D0", "roughness": 0.7, "alpha": 0.5},
-    "PAD": {"color": "#D8DEE9", "metallic": 0.85, "roughness": 0.3},
+    "OD": {"color": palette.Hue.LIGHT.shade(3), "roughness": 0.6},
+    "PO": {**GATE, "roughness": 0.55},
+    "CO": {**GREY, "metallic": 0.5, "roughness": 0.4},
+    "NW": {**N_WELL, "roughness": 0.7, "alpha": 0.55},
+    "PW": {**P_WELL, "roughness": 0.7, "alpha": 0.35},
+    "DNW": {**DEEP_N, "roughness": 0.7, "alpha": 0.45},
+    "NP": {**N_PLUS, "roughness": 0.7, "alpha": 0.6},
+    "PP": {**P_PLUS, "roughness": 0.7, "alpha": 0.6},
+    "MIM": {**GREY, "metallic": 0.6, "roughness": 0.35},
+    "DPW": {**DEEP_P, "roughness": 0.7, "alpha": 0.45},
+    "NLAYER": {**LOW_N, "roughness": 0.7, "alpha": 0.5},
+    "PAD": {**GREY, "metallic": 0.85, "roughness": 0.3},
 }
-SILICON = {"color": "#9AA3B5", "roughness": 0.55}
-SURFACE = {"color": "#C9D1DE", "roughness": 0.5, "alpha": 0.28}  # the silicon holding the wells
-SENSOR = {"color": "#C3CEDC", "roughness": 0.5}
-EPI = {"color": "#A9B6C9", "roughness": 0.55}
-SOLDER = {"color": "#C5C9CF", "metallic": 0.9, "roughness": 0.25}
-COPPER = {"color": "#D08770", "metallic": 0.9, "roughness": 0.3}
-ALUMINIUM = {"color": "#D8DEE9", "metallic": 0.9, "roughness": 0.3}
-
-
-def metal(n: int) -> dict[str, Any]:
-    return {"color": _tone(f"M{n}"), "metallic": 0.55, "roughness": 0.35}
-
-
-def via(n: int) -> dict[str, Any]:
-    """Via ``n`` (from metal ``n`` up), in its own metal's colour."""
-    return {"color": _tone(f"V{n}"), "metallic": 0.55, "roughness": 0.35}
+SOLDER = {**GREY, "metallic": 0.9, "roughness": 0.25}
+ALUMINIUM = {"color": "#D8DEE9", "metallic": 0.9, "roughness": 0.3}  # a bond wire, on its board
+DIE_METAL = {**GREY, "metallic": 0.55, "roughness": 0.35}  # a die's every metal and via, alike
 
 
 def nominal_stack(roles: dict[str, list[int]], scale: float) -> list[dict[str, Any]]:
@@ -85,12 +98,12 @@ def nominal_stack(roles: dict[str, list[int]], scale: float) -> list[dict[str, A
             continue
         if role[0] == "M" and role[1:].isdigit():
             z, height = metal_z(int(role[1:]))
-            style = metal(int(role[1:]))
+            style = DIE_METAL
         elif role[0] == "V" and role[1:].isdigit():
             n = int(role[1:])
             below, above = metal_z(n), metal_z(n + 1)
             z, height = below[0] + below[1], above[0] - below[0] - below[1]
-            style = via(n)
+            style = DIE_METAL
         elif role == "PAD":
             z, height = metal_z(top)[0] + 0.14, 0.3
             style = FIXED[role]
@@ -136,28 +149,33 @@ def centre(box: tuple[float, float, float, float]) -> tuple[float, float]:
 # stack. Each role's last number is how far (µm)
 # it stands proud of the cut and of the visible side, so overlapping wells and implants show in
 # order (implants over wells over deep wells) instead of flickering in one plane.
-METAL_LOOK = {"color": "#7D838C", "roughness": 0.6}
-VIA_LOOK = {"color": "#AEB3BA", "roughness": 0.6}
+# a section's colours: GNOME's Adwaita palette (palette.Hue), the doped silicon the darker the
+# higher its doping (owner, 2026-12-04): n in the reds, p in the blues, from the contacts' implants
+# (shade 5) down to an epitaxial layer (blue 1); the gates green, the metals grey, the vias lighter
+METAL_LOOK = {**GREY, "roughness": 0.6}
 LOOK = {
-    "NPLUS": ({"color": "#C8414F", "roughness": 0.6}, 0.09),
-    "PPLUS": ({"color": "#3D6CC0", "roughness": 0.6}, 0.09),
-    "NW": ({"color": "#E27D86", "roughness": 0.6}, 0.06),
-    "PW": ({"color": "#7FA6E6", "roughness": 0.6}, 0.06),
-    "DPW": ({"color": "#2A4BA6", "roughness": 0.6}, 0.045),
-    "DNW": ({"color": "#A3283A", "roughness": 0.6}, 0.03),
-    "NLAYER": ({"color": "#F2C7CB", "roughness": 0.6}, 0.02),
-    "PO": ({"color": "#8CBF6A", "roughness": 0.5}, 0.1),
-    "CO": (VIA_LOOK, 0.11),
+    "NPLUS": ({**N_PLUS, "roughness": 0.6}, 0.09),  # about 1e20 /cm3
+    "PPLUS": ({**P_PLUS, "roughness": 0.6}, 0.09),
+    "NW": ({**N_WELL, "roughness": 0.6}, 0.06),  # about 1e17
+    "PW": ({**P_WELL, "roughness": 0.6}, 0.06),
+    "DPW": ({**DEEP_P, "roughness": 0.6}, 0.045),
+    "DNW": ({**DEEP_N, "roughness": 0.6}, 0.03),
+    "NLAYER": ({**LOW_N, "roughness": 0.6}, 0.02),  # about 1e15
+    "PO": ({**GATE, "roughness": 0.5}, 0.1),
+    "CO": (METAL_LOOK, 0.11),
     "MIM": (METAL_LOOK, 0.08),
-    "PAD": ({"color": "#969CA4", "roughness": 0.6}, 0.07),
+    "PAD": (METAL_LOOK, 0.07),
 }
-LOW_P = {"color": "#D5E3F3", "roughness": 0.6}  # low-dose p: an epitaxial layer, a high-resistivity substrate
-P_SUBSTRATE = {"color": "#B3C8E3", "roughness": 0.6}  # the substrate under an epitaxial layer
-OXIDE = {"color": "#F4EDD3", "roughness": 0.8}
-PASSIVATION = {"color": "#CFEBCF", "roughness": 0.8}
-UBM = {"color": "#5E636B", "roughness": 0.6}  # the metal under a bump, lining its opening
-ETCH_STOP = {"color": "#DCD1A8", "roughness": 0.8}  # the thin layers between the dielectric's levels
-DRAWN = {"matte": True, "outline": 1.2}  # a section's look: flat colours, every structure edged
+# low-dose p (about 1e13): an epitaxial layer, a high-resistivity substrate
+LOW_P = {"color": palette.Hue.BLUE.shade(1), "title": "Low-dose p silicon", "roughness": 0.6}
+# the substrate under an epitaxial layer, a readout chip's
+P_SUBSTRATE = {"color": palette.Hue.BLUE.shade(2), "title": "P substrate", "roughness": 0.6}
+OXIDE = {**TAN, "roughness": 0.8}
+PASSIVATION = OXIDE  # every dielectric the oxide's tan
+UBM = METAL_LOOK  # the metal under a bump, lining its opening
+ETCH_STOP = OXIDE  # the thin layers between the dielectric's levels
+# a section's look: flat colours, every structure edged, a legend beside it
+DRAWN = {"matte": True, "outline": 1.2, "legend": True}
 BEOL = 14.0  # µm from the silicon to the top metal's top, whatever the metal count (some 10 µm, drawn taller)
 PASSIVATION_THICKNESS = 8.0
 BUMP = 30.0  # µm across
@@ -185,7 +203,7 @@ def section_stack(
             z, height, look = metal_z(n), 0.45 * (top_ratio if n == top else 1.0) * pitch, (METAL_LOOK, 0.06)
         elif role[0] == "V" and role[1:].isdigit():
             n = int(role[1:])
-            z, height, look = metal_z(n) + 0.45 * pitch, 0.55 * pitch, (VIA_LOOK, 0.07)
+            z, height, look = metal_z(n) + 0.45 * pitch, 0.55 * pitch, (METAL_LOOK, 0.07)
         elif role in depths:
             upper, lower = depths[role]
             z, height, look = lower, upper - lower, LOOK[role]
@@ -368,6 +386,7 @@ def render(
 
     spec = dict(scene)
     glb = spec.pop("glb", True)
+    keyed = spec.pop("legend", False)
     spec.update(
         {
             "sys_path": sys_path,
@@ -397,4 +416,83 @@ def render(
     if result.returncode or not out.exists():
         print(result.stdout[-3000:], result.stderr[-2000:])
         raise RuntimeError(f"{out.name}: Blender failed")
+    if keyed:
+        legend(out, scene)
     return out
+
+
+def looks(scene: Any) -> dict[str, str]:
+    """The titled looks a scene draws (its parts' materials, its sections' layers'): each title's
+    colour, in ``ORDER`` (a title not in it after the gate, in the scene's order)."""
+    found: dict[str, str] = {}
+
+    def walk(item: Any) -> None:
+        if isinstance(item, dict):
+            if "title" in item and "color" in item:
+                found.setdefault(item["title"], item["color"])
+            for value in item.values():
+                walk(value)
+        elif isinstance(item, list | tuple):
+            for value in item:
+                walk(value)
+
+    walk(scene)
+    place = {title: k for k, title in enumerate(ORDER)}
+    gate = place["Gate"] + 0.5
+    return dict(sorted(found.items(), key=lambda item: place.get(item[0], gate)))
+
+
+def legend(png: Path, scene: dict[str, Any], scheme: palette.Scheme = palette.Scheme.LIGHT) -> Path:
+    """A rendered section (``png``, rewritten) with its legend as a layout drawing has one (owner,
+    2026-12-04): the render cropped to what it draws, fitted left of a column (``layout.legend_
+    column``) of the looks it draws (``looks``), each swatch its colour edged as Blender edges a
+    structure; the figure as wide as a page's figure box and as high as the render's frame makes
+    it, whatever it draws, at the render's own pixels."""
+    rows = looks(scene)
+    image = Image.open(png)
+    frame = image.width, image.height
+    box = (
+        image.getchannel("A").getbbox()
+        if image.mode == "RGBA"
+        else image.convert("L").point(lambda v: v < 250).getbbox()
+    )
+    if box:
+        margin = 8
+        image = image.crop(
+            (
+                max(box[0] - margin, 0),
+                max(box[1] - margin, 0),
+                min(box[2] + margin, image.width),
+                min(box[3] + margin, image.height),
+            )
+        )
+    # every section's figure the page's figure box wide and its render's frame's proportion high,
+    # so a row of them lines up and their legends' names are one size; the render fitted in left
+    # of the column, centred
+    wide = style.page_figure()[0]
+    aside = layout.legend_width(list(rows))
+    scale = min((wide - aside) / image.width, wide * frame[1] / frame[0] / image.height)
+    across, tall = image.width * scale, image.height * scale
+    edge = palette.ink(scheme)
+    column, low = layout.legend_column(
+        [(f'<g fill="{colour}" stroke="{edge}" stroke-width="0.6">', "", title) for title, colour in rows.items()],
+        wide - aside + 16,
+        2.0,
+        scheme,
+    )
+    height = max(wide * frame[1] / frame[0], low + 2)
+    with tempfile.TemporaryDirectory() as tmp:
+        cropped = Path(tmp) / "render.png"
+        image.save(cropped)
+        data = base64.b64encode(cropped.read_bytes()).decode()
+        svg = Path(tmp) / "figure.svg"
+        svg.write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+            f'width="{wide:g}" height="{height:.1f}" viewBox="0 0 {wide:g} {height:.1f}">'
+            f'<image x="{(wide - aside - across) / 2:.1f}" y="{(height - tall) / 2:.1f}" width="{across:.1f}" '
+            f'height="{tall:.1f}" xlink:href="data:image/png;base64,{data}"/>{column}</svg>'
+        )
+        subprocess.run(
+            ["rsvg-convert", "--format=png", f"--width={round(wide / scale)}", f"--output={png}", str(svg)], check=True
+        )
+    return png
