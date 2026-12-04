@@ -1051,19 +1051,59 @@ def _touches(point: tuple[float, float], side: tuple[tuple[float, float], tuple[
     return math.hypot(ax + along * dx - px, ay + along * dy - py) <= near
 
 
+def _inside(point: tuple[float, float], ring: Sequence[tuple[float, float]]) -> bool:
+    """Whether ``point`` lies in ``ring`` (on its outline counts as in).
+
+    Ref: M. Shimrat, "Algorithm 112: Position of point relative to polygon", Commun. ACM 5(8), 434,
+    1962 (the crossing-number test: a ray from the point crosses the outline an odd number of times)."""
+    px, py = point
+    crossed = False
+    for index, (bx, by) in enumerate(ring):
+        ax, ay = ring[index - 1]
+        if _touches(point, ((ax, ay), (bx, by)), 1e-9):
+            return True
+        if (ay > py) != (by > py) and px < ax + (py - ay) * (bx - ax) / (by - ay):
+            crossed = not crossed
+    return crossed
+
+
+def _area(ring: Sequence[tuple[float, float]]) -> float:
+    """The area ``ring`` encloses (the shoelace formula)."""
+    return abs(sum(ring[index - 1][0] * y - x * ring[index - 1][1] for index, (x, y) in enumerate(ring))) / 2
+
+
+def _holding(near: _Near, point: tuple[float, float]) -> Polygon | None:
+    """The smallest of the layout's shapes (any layer's) ``point`` lies in, out of its holes: the
+    structure a checker's point names (an antenna finding's gate), not every layer stacked over it."""
+    holding = [
+        polygon
+        for polygon in near.around((point[0], point[1], point[0], point[1]))
+        if _inside(point, polygon[0]) and not any(_inside(point, hole) for hole in polygon[1:])
+    ]
+    return min(holding, key=lambda polygon: _area(polygon[0]), default=None)
+
+
 def _lying_on(
     near: _Near, shapes: Sequence[Sequence[tuple[float, float]]], box: tuple[float, float, float, float], close: float
 ) -> list[Polygon]:
     """The layout's shapes (any layer's) that ``shapes`` (a place's findings' own geometry) lie on,
     each cut to ``box``: the structures at fault. A shape lies under a finding where an edge of the
     finding runs along one of its edges (a width, or an edge pair's two facing edges) or a corner
-    of the finding touches it (the checker's edge across a gap, its ends on the two shapes)."""
+    of the finding touches it (the checker's edge across a gap, its ends on the two shapes); a
+    finding that is one point (an antenna finding's gate) lies on the smallest shape it is in."""
+    points = [shape[0] for shape in shapes if shape and all(point == shape[0] for point in shape)]
+    shapes = [shape for shape in shapes if not (shape and all(point == shape[0] for point in shape))]
     edges = [
         (shape[index - 1], shape[index]) for shape in shapes for index in range(len(shape)) if len(shape) > 2 or index
     ]
     corners = [point for shape in shapes for point in shape]
     found = []
-    for polygon in near.around(box):
+    for point in points:
+        if (holding := _holding(near, point)) is not None:
+            cut = [ring for ring in (_clip(part, box) for part in holding) if len(ring) > 2]
+            if cut and cut not in found:
+                found.append(cut)
+    for polygon in near.around(box) if edges or corners else ():
         sides = (
             (part[index - 1], part[index])
             for part in polygon
@@ -1099,8 +1139,8 @@ def finding_marks(
 
     A mark shows the structure at fault in red (owner, 2026-12-04): where its findings carry their
     own geometry (``Finding.shape``), the layout's shapes they lie on (``_lying_on``), cut to
-    ``AROUND`` of the layout's width round them; where they lie on none (a layer the checker
-    derives), that geometry itself; where they carry none (an LVS finding's point), its box.
+    ``AROUND`` of the layout's width round them (a finding that is one point: the smallest shape it
+    is in); where they lie on none (a layer the checker derives), that geometry itself; where they carry none (an LVS finding's point), its box.
 
     A mark's keys are what a table's rows pick it by (``pick``): every rule it stands for (a table
     of rules: each row its rule's marks), and each of its findings' own text where a table lists
