@@ -534,7 +534,8 @@ def top(
     its rule over a drawing ``faded`` for it. ``hidden``: layers left out (the implants). With
     ``labels``, each of the GDS's text labels at its point, small (its note beside it under the
     pointer); without (the thesis's and the reports' views: owner, 2026-12-04), none. With a
-    ``scheme``, printed (``_printed``): shapes only, in its fixed colours, framed tight. With
+    ``scheme``, printed (``_printed``): shapes and marks (``_printed_marks``), in its fixed colours,
+    framed tight, the shapes ``faded`` there too; no labels. With
     ``scale_bar``, a scale bar under it; with ``legend``, its layers' colours in a column right of
     it, the stack's highest on top (``_extras``)."""
     keys = [key for key in geometry.ordered() if key not in hidden and palette.layer(key).visible]
@@ -565,7 +566,12 @@ def top(
     bar = (scale * geometry.micron, 0.0) if scale_bar else None
     extra, total = _extras(keys, height, pad, scheme, crowded, bar=bar, aside=aside)
     if scheme:
-        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_n(scale * (right - left) + 2 * pad + aside)} {_n(total)}" role="img" aria-label="layout, top view">{"".join(groups)}{extra}</svg>'
+        wide = scale * (right - left) + 2 * pad
+        shapes = f'<g opacity="0.35">{"".join(groups)}</g>' if faded else "".join(groups)
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_n(wide + aside)} {_n(total)}" role="img" '
+            f'aria-label="layout, top view">{shapes}{_printed_marks(marks, at, scheme, wide)}{extra}</svg>'
+        )
     pins = []
     for label in geometry.labels if labels else ():
         px, py = at(label.x, label.y)
@@ -608,6 +614,37 @@ def top(
         f'role="img" aria-label="layout, top view">{_style(keys, standalone)}{tied}{"".join(groups)}'
         f"{''.join(found)}{''.join(pins)}{extra}{_named(keys, pad, height - 8)}</svg>"
     )
+
+
+def _printed_marks(marks: Sequence[Mark], at: Any, scheme: palette.Scheme, wide: float) -> str:
+    """A check's marks as a printed drawing shows them (a status figure of a layout that fails its
+    DRC, owner 2026-12-04): each mark as the page draws it, its colours fixed, the series' second
+    (red, the page's ``--s2``): its outline over a light fill of it, the ring the page shows under
+    the pointer always drawn (a small finding is found by it in print), its rule centred above the
+    ring (below it at the top edge), clear of the finding. A quiet mark (a part's place, seen only when picked) is left
+    out: print has no pointer."""
+    red, parts = palette.series(1, scheme), []
+    for mark in marks:
+        if mark.quiet:
+            continue
+        ring = [at(x, y) for x, y in mark.points]
+        mx, my = min(x for x, _ in ring), min(y for _, y in ring)
+        mw, mh = max(x for x, _ in ring) - mx, max(y for _, y in ring) - my
+        cx, cy, reach = mx + mw / 2, my + mh / 2, math.hypot(mw, mh) / 2
+        text = f"{mark.rule}, {mark.note}" if mark.note else mark.rule
+        r = max(reach + 6, 14)
+        ty = cy - r - 4 if cy - r >= 16 else cy + r + 14
+        named = (
+            f'<text x="{_n(min(max(cx - 3 * len(text), 2.0), wide - 6 * len(text)))}" y="{_n(ty)}" font-size="12" '
+            f'font-family="serif" stroke="none">{escape(text)}</text>'
+            if text
+            else ""
+        )
+        parts.append(
+            f'<g fill="{red}" stroke="{red}" stroke-width="1.5"><path d="{_path(ring)}" fill-opacity="0.15"/>'
+            f'<circle cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}" fill="none"/>{named}</g>'
+        )
+    return "".join(parts)
 
 
 def _unit(vector: Sequence[float]) -> list[float]:
