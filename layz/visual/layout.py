@@ -900,8 +900,9 @@ def finding_marks(
 ) -> list[Mark]:
     """A check's findings as marks on a layout: those at one place (within 0.8 % of the layout's
     width) one mark, at least that wide, named by its rule (of several, their number) and said
-    waived where all its rules are; at most ``most`` marks, and beyond a dozen a name stands at its
-    first mark alone (on every one they would cover each other).
+    waived where all its rules are; at most ``most`` marks, evenly spaced through the places (a
+    checker lists its findings left to right: the first alone would show one side), and beyond a
+    dozen a name stands at its first mark alone (on every one they would cover each other).
 
     A mark's keys are what a table's rows pick it by (``pick``): every rule it stands for (a table
     of rules: each row its rule's marks), and each of its findings' own text where a table lists
@@ -922,7 +923,11 @@ def finding_marks(
         place["box"] = [min(box[0], left), min(box[1], bottom), max(box[2], right), max(box[3], top_)]
     marks: list[Mark] = []
     named: set[str] = set()
-    for place in list(places.values())[:most]:
+    found_places = list(places.values())
+    # at most ``most``, evenly spaced through them: the first alone would be one side of the layout
+    if len(found_places) > most:
+        found_places = [found_places[index * len(found_places) // most] for index in range(most)]
+    for place in found_places:
         left, bottom, right, top_ = place["box"]
         cx, cy = (left + right) / 2, (bottom + top_) / 2
         w, h = max(right - left, least), max(top_ - bottom, least)
