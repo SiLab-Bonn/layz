@@ -32,8 +32,8 @@ def pattern(group: LayerGroup) -> str | None:
 
 
 def colour(style: LayerStyle) -> str:
-    """A layer's colour in a layer file: the light page's fill, but a via (a cut in the hue of the
-    metal above it, on which KLayout draws it) in its hue's darkest shade, so that it shows there."""
+    """A layer's colour in a layer file: the light page's fill, but a via (a cut in its own metal's
+    hue, under the metal above it) in its hue's darkest shade, so that it shows on its metal."""
     if style.group is LayerGroup.CUT and style.hue not in (None, Hue.DARK, Hue.LIGHT):
         return style.hue.shade(5)
     return style.fill(Scheme.LIGHT)
@@ -50,7 +50,7 @@ def _set(block: str, tag: str, value: str) -> str:
 def restyled(text: str, layers: Mapping[str, tuple[int, int] | None]) -> str:
     """A ``.lyp`` file's text with each layer in the palette: a layer the map names (a generic key
     to its layer and datatype) in its key's colour and its group's pattern (a metal's its own, a
-    via darker than the metal above it); another purpose of such
+    via darker than its own metal); another purpose of such
     a layer (the same layer number: its pins, its labels) in the key's colour, hollow; every other
     layer a quiet hollow outline. The colours are the light page's: its middle shades show on
     KLayout's black and on a white background alike."""

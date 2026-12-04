@@ -46,12 +46,15 @@ class Mark:
     """A check's finding on the layout (a DRC rule's violation, an LVS mismatch): its outline, its
     rule and what became of it ("waived"). ``keys`` are what a table's rows name it by
     (``Table.link``: a row under the pointer lights the marks of its key, and a mark its rows);
-    its rule alone where none are given, several where one mark stands for several findings."""
+    its rule alone where none are given, several where one mark stands for several findings.
+    ``quiet``: a part's place rather than a finding (an LVS device or net), unseen until its key is
+    picked or the pointer is on it, and without the ring that helps a small finding be found."""
 
     rule: str
     points: Ring
     note: str = ""
     keys: tuple[str, ...] = ()
+    quiet: bool = False
 
     def names(self) -> tuple[str, ...]:
         """Its keys as class names (``pick-<name>`` on a table's row, ``mark-<name>`` on the mark)."""
@@ -98,10 +101,14 @@ class Geometry:
         )
 
 
-def read_gds(path: Path, layers: Mapping[str, tuple[int, int] | None], cell: str | None = None) -> Geometry:
+def read_gds(
+    path: Path, layers: Mapping[str, tuple[int, int] | None], cell: str | None = None, *, least: float = 0.0
+) -> Geometry:
     """A GDS's cell (its top cell where none is named) flattened onto generic layer keys through a
     kit's map (key to layer and datatype; None where the kit has no such layer), each layer merged; framed by its ``BND`` layer where the
-    map and the cell have one, else by all its shapes; its texts as labels. In database units."""
+    map and the cell have one, else by all its shapes; its texts as labels. In database units.
+    ``least`` (µm): a merged shape whose longer side is shorter is left out (a chip's millions of
+    contacts and vias, under a pixel of its drawing)."""
     import klayout.db as kdb
 
     layout = kdb.Layout()
@@ -115,6 +122,8 @@ def read_gds(path: Path, layers: Mapping[str, tuple[int, int] | None], cell: str
         if index is None:
             continue
         region = kdb.Region(top.begin_shapes_rec(index)).merged()
+        if least:
+            region = region.with_bbox_max(round(least / layout.dbu), None, False)
         shapes[key] = [
             [[(p.x, p.y) for p in polygon.each_point_hull()]]
             + [[(p.x, p.y) for p in polygon.each_point_hole(hole)] for hole in range(polygon.holes())]
@@ -196,8 +205,13 @@ def css(keys: Sequence[str]) -> str:
     solids' faces shaded, the marks, and the switch between a drawing's views."""
     rules = [
         ".layout text { fill: var(--ink); font-size: 14px; stroke: none; }",
-        ".layout .ly path { stroke-width: 1.2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }",
+        # every shape and face edged thin and black, as FRIDA's former 3-D page drew them (owner, 2026-12-04)
+        f".layout .ly path {{ stroke-width: var(--w, {EDGE_WIDTH}); stroke-linejoin: round; vector-effect: non-scaling-stroke; }}",
+        # a dense drawing (``MOST_INK``): each shape edged in its layer's own colour, as KLayout draws it
+        ".layout.dense .ly path { stroke: var(--e); }",
         ".layout .ly { transition: opacity .15s; }",
+        # a drawing's scale bar and its legend's names (``_extras``)
+        ".layout .bar { fill: none; stroke: var(--ink); } .layout text.key { font-size: 12px; }",
         # no bounding box: the layout's own shapes are its edge
         ".layout .bnd { display: none; }",
         # a pin label: small plain text at the pin itself (no dot, no ring), the pad its point
@@ -213,12 +227,16 @@ def css(keys: Sequence[str]) -> str:
         ".layout .mark { transition: opacity .15s; }",
         ".layout .mark .halo { fill: none; stroke: var(--s2); stroke-width: 3; visibility: hidden; vector-effect: non-scaling-stroke; }",
         ".layout .mark:hover .halo { visibility: visible; } .layout .mark:hover path { stroke-width: 3.5; fill-opacity: .7; }",
-        # a solid's face: its layer's colour mixed toward the page as the top view's half-clear fill is, then shaded
+        # a quiet mark (``Mark.quiet``): unseen, yet under the pointer, until picked or pointed at
+        ".layout .mark.quiet path, .layout .mark.quiet text { visibility: hidden; }",
+        ".layout .mark.quiet path { pointer-events: all; }",
+        ".layout .mark.quiet:hover path, .layout .mark.quiet:hover text { visibility: visible; }",
+        # a solid's face: its layer's colour mixed toward the page as the top view's half-clear fill is, then
+        # shaded; edged in its layer's own colour (owner, 2026-12-04: the comparisons' B)
         (
             ".layout .solid path { fill: color-mix(in srgb, color-mix(in srgb, var(--c) 55%, Canvas) var(--l), black); "
-            "fill-opacity: 1; stroke: var(--e); stroke-width: .8; stroke-dasharray: none; }"
+            f"fill-opacity: 1; stroke: var(--e); stroke-width: var(--w, {EDGE_WIDTH}); stroke-dasharray: none; }}"
         ),
-        ".layout .solid path.top { stroke-width: 1.2; }",
         ".views .view { display: none; } .views fieldset { border: 0; padding: 0; margin: .3em 0; }",
         ".layers { border: 0; padding: 0; margin: .3em 0; } .layers label { white-space: nowrap; margin-right: .6em; }",
         ".layers svg { vertical-align: -2px; }",
@@ -232,7 +250,7 @@ def css(keys: Sequence[str]) -> str:
         fill = f"var(--{name}-f)" if style.opacity else "none"
         rules.append(
             f".ly-{name} {{ --c: var(--{name}-f); --e: var(--{name}-e); }} "
-            f".ly-{name} path {{ fill: {fill}; fill-opacity: {style.opacity}; stroke: var(--{name}-e);{dash} }}"
+            f".ly-{name} path {{ fill: {fill}; fill-opacity: {style.opacity}; stroke: {EDGE};{dash} }}"
         )
         if style.group is LayerGroup.WELL:
             rules.append(f".ly-{name}.solid path {{ fill-opacity: .25; }}")
@@ -244,6 +262,10 @@ def css(keys: Sequence[str]) -> str:
     return "\n".join(rules)
 
 
+# a picked mark: its outline and label shown, ringed, its outline heavier and its fill stronger
+LIT = " .halo { visibility: visible; }\n path { visibility: visible; stroke-width: 3.5; fill-opacity: .7; }\n text { visibility: visible; }"
+
+
 def links(marks: Sequence[Mark]) -> str:
     """The rules that tie a table's rows to a drawing's marks inside one row of a report
     (``flow.visual.pick``; no script): while a row of the table is under the pointer or holds the
@@ -252,7 +274,7 @@ def links(marks: Sequence[Mark]) -> str:
     return pick.rules(
         (name for mark in marks for name in mark.names()),
         "mark",
-        " .halo { visibility: visible; }\n path { stroke-width: 3.5; fill-opacity: .7; }",
+        LIT,
         fade=".layout .ly",
         faded=0.25,
     )
@@ -275,11 +297,186 @@ def _named(keys: Sequence[str], x: float, y: float) -> str:
     )
 
 
-def _fitted(wide: float, tall: float, pad: float) -> tuple[float, float, float]:
+def _width(ink: float) -> float:
+    """A drawing's edges' width: ``EDGE_WIDTH`` while its edges cover no more than ``MOST_INK`` of
+    it (``_ink``), past that as much thinner as keeps them to that share, so a large layout's
+    edges do not drown its fills (owner, 2026-12-04); never under ``THINNEST``."""
+    return EDGE_WIDTH if ink <= MOST_INK else max(THINNEST, EDGE_WIDTH * MOST_INK / ink)
+
+
+def _ink(rings: Iterable[Sequence[tuple[float, float]]], height: float) -> float:
+    """The share of a drawing's figure box (640 wide, ``height`` high) its shapes' edges would
+    cover: every ring's length in the box times the edge's width, over the box's area."""
+    length = sum(math.dist(ring[index - 1], point) for ring in rings for index, point in enumerate(ring))
+    return length * EDGE_WIDTH / (640 * height)
+
+
+def _nice(length: float) -> float:
+    """The round length (1, 2 or 5 times a power of ten) at most ``length``."""
+    power = 10 ** math.floor(math.log10(length))
+    return max(step * power for step in (1, 2, 5) if step * power <= length)
+
+
+AWAY = 16.0  # a dimension line's distance from its edge, on screen (owner, 2026-12-04: a little farther out)
+
+
+def _dimensions(
+    edges: Sequence[
+        tuple[tuple[tuple[float, float], tuple[float, float]], tuple[tuple[float, float], tuple[float, float]]]
+    ],
+    micron: float,
+    scheme: palette.Scheme | None,
+) -> tuple[str, float]:
+    """Each of ``edges`` (two corners, each its layout point and its place in the drawing)
+    dimensioned as a drawing office does: a line beside it, a little outside the block, ticked at
+    both ends, its length (to the nearest µm, a tenth under one) written along it outside; and the
+    lowest point they reach."""
+    centre = (
+        sum(at[0] for edge in edges for _, at in edge) / (2 * len(edges)),
+        sum(at[1] for edge in edges for _, at in edge) / (2 * len(edges)),
+    )
+    stroke = f' stroke="{palette.ink(scheme)}" fill="none"' if scheme else ""
+    ink = f' fill="{palette.ink(scheme)}" font-family="serif"' if scheme else ""
+    parts, lowest = [], 0.0
+    for (start, (x0, y0)), (end, (x1, y1)) in edges:
+        run = math.hypot(x1 - x0, y1 - y0)
+        if not run:
+            continue
+        d = ((x1 - x0) / run, (y1 - y0) / run)
+        n = (-d[1], d[0])
+        if n[0] * ((x0 + x1) / 2 - centre[0]) + n[1] * ((y0 + y1) / 2 - centre[1]) < 0:
+            n = (-n[0], -n[1])  # outward, away from the block
+        a = (x0 + AWAY * n[0], y0 + AWAY * n[1])
+        b = (x1 + AWAY * n[0], y1 + AWAY * n[1])
+        ticks = "".join(
+            f"M{_n(x - 4 * n[0])} {_n(y - 4 * n[1])}L{_n(x + 4 * n[0])} {_n(y + 4 * n[1])}" for x, y in (a, b)
+        )
+        parts.append(
+            f'<path class="bar" d="M{_n(a[0])} {_n(a[1])}L{_n(b[0])} {_n(b[1])}{ticks}" stroke-width="1"{stroke}/>'
+        )
+        length = math.hypot(end[0] - start[0], end[1] - start[1]) / micron
+        words = f"{round(length)} µm" if length >= 1 else f"{length:.1f} µm"
+        at = ((a[0] + b[0]) / 2 + 13 * n[0], (a[1] + b[1]) / 2 + 13 * n[1])
+        turn = math.degrees(math.atan2(d[1], d[0]))
+        if abs(turn) > 90:
+            turn -= math.copysign(180, turn)  # upright, read left to right
+        parts.append(
+            f'<text class="key" x="{_n(at[0])}" y="{_n(at[1])}" font-size="12" text-anchor="middle" '
+            f'dominant-baseline="middle" transform="rotate({_n(turn)} {_n(at[0])} {_n(at[1])})"{ink}>{escape(words)}</text>'
+        )
+        lowest = max(lowest, a[1] + 8, b[1] + 8, at[1] + 10)
+    return "".join(parts), lowest
+
+
+def _words(words: str) -> float:
+    """About how wide ``words`` run in a legend's 12 px serif (a capital, a digit wider)."""
+    return sum(8.0 if c.isupper() or c in "_0123456789" else 6.6 for c in words)
+
+
+def _aside(keys: Sequence[str]) -> float:
+    """The width a legend of ``keys`` takes right of its drawing: a gap, a swatch, the longest name."""
+    return 16 + 20 + max((_words(title(key)) for key in keys), default=0.0) + 4
+
+
+def _extras(
+    keys: Sequence[str],
+    top: float,
+    pad: float,
+    scheme: palette.Scheme | None,
+    dense: bool,
+    *,
+    bar: tuple[float, float] | None,
+    aside: float,
+    solid: bool = False,
+) -> tuple[str, float]:
+    """A drawing's scale bar under it from ``top`` down and its legend right of it (on a page, or
+    printed in ``scheme``), and the height the whole figure takes: the bar along ``bar`` (a µm's run
+    across and down the figure box) a round length about a fifth of the box wide, its length beside
+    it; with an ``aside`` (the legend's width, ``_aside``) each of ``keys``' layers in a column in
+    the stack's order, the highest on top (owner, 2026-12-04): a swatch drawn as its shapes are (as
+    a solid's top with ``solid``) and its name; a layer the drawing leaves out (hidden, an implant)
+    is not listed (owner, 2026-12-04)."""
+    parts, low = [], top
+    ink = f' fill="{palette.ink(scheme)}" font-family="serif"' if scheme else ""
+
+    def named(x: float, y: float, words: str) -> str:
+        return f'<text class="key" x="{_n(x)}" y="{_n(y)}" font-size="12"{ink}>{escape(words)}</text>'
+
+    if bar:
+        across, down = bar
+        length = _nice(128 / math.hypot(across, down))  # µm
+        x0, y0 = 14.0, top + 12
+        x1, y1 = x0 + across * length, y0 + down * length
+        tick = (-down / math.hypot(across, down) * 4, across / math.hypot(across, down) * 4)
+        ends = "".join(
+            f"M{_n(x - tick[0])} {_n(y - tick[1])}L{_n(x + tick[0])} {_n(y + tick[1])}" for x, y in ((x0, y0), (x1, y1))
+        )
+        stroke = f' stroke="{palette.ink(scheme)}" fill="none"' if scheme else ""
+        parts.append(f'<path class="bar" d="M{_n(x0)} {_n(y0)}L{_n(x1)} {_n(y1)}{ends}" stroke-width="1.5"{stroke}/>')
+        parts.append(named(x1 + 10, y1 + 4, f"{length / 1000:g} mm" if length >= 1000 else f"{length:g} µm"))
+        low = max(y0, y1) + 12
+    if aside:
+        x, y = style.page_figure()[0] - aside + 16, pad + 2
+        for key in reversed(keys):
+            swatch = f"M{_n(x)} {_n(y)}H{_n(x + 14)}V{_n(y + 14)}H{_n(x)}Z"
+            paint = f" {_paint(_light(0.0, 0.0, 1.0), key, scheme)}" if solid else ""
+            opened = (
+                _printed(key, scheme, dense, solid=solid)
+                if scheme
+                else f'<g class="{"solid " if solid else ""}ly ly-{palette.css_name(key)}">'
+            )
+            parts.append(f'{opened}<path d="{swatch}"{paint}/></g>{named(x + 20, y + 12, title(key))}')
+            y += 20
+        low = max(low, y + pad)
+    return "".join(parts), low
+
+
+def _tight(wide: float, tall: float, pad: float, aside: float = 0.0) -> tuple[float, float, float]:
+    """A printed drawing's scale, height and inset (none): as wide as the page's figure box less
+    ``aside`` on the right (a legend's) and ``pad`` each side, as high as that makes it, its shapes
+    at its edges (a document sizes it)."""
+    scale = (style.page_figure()[0] - aside - 2 * pad) / wide
+    return scale, tall * scale + 2 * pad, 0.0
+
+
+def _printed(key: str, scheme: palette.Scheme, dense: bool, *, solid: bool = False, width: float | None = None) -> str:
+    """A layer's group opened as a printed drawing has it (a document's figure through
+    rsvg-convert: a PDF, or a PNG for a dense layout), its colours as attributes and no stylesheet
+    (no ``light-dark()``, no ``color-mix()``): the page's look in ``scheme``'s fixed colours, its
+    edges ``width`` wide (``EDGE_WIDTH`` unless given), black or, in a ``dense`` drawing and on a solid, its own; a solid's faces
+    each their own fill (``_paint``), a well's a quarter opaque."""
+    style = palette.layer(key)
+    width = EDGE_WIDTH if width is None else width
+    edge = style.edge(scheme) if dense or solid else EDGE
+    if solid:
+        fill, opacity, dash = "", 0.25 if style.group is LayerGroup.WELL else 1.0, ""
+    else:
+        fill = f' fill="{style.fill(scheme) if style.opacity else "none"}"'
+        opacity = style.opacity
+        dash = f' stroke-dasharray="{_n(style.dash[0])} {_n(style.dash[1])}"' if style.dash else ""
+    return (
+        f'<g{fill} fill-opacity="{_n(opacity)}" stroke="{edge}" stroke-width="{_n(width)}" '
+        f'stroke-linejoin="round"{dash}>'
+    )
+
+
+def _paint(shade: float, key: str, scheme: palette.Scheme | None) -> str:
+    """A solid's face's colour: on a page its share of its layer's colour for the stylesheet to mix
+    (``--l``); printed, the colour itself, mixed as the stylesheet would: the layer's colour 55 %
+    toward the paper, then that much of it toward black."""
+    if scheme is None:
+        return f'style="--l:{shade * 100:.0f}%"'
+    colour, paper, share = palette.layer(key).fill(scheme), palette.paper(scheme), round(shade * 100) / 100
+    mixed = (round((0.55 * int(colour[i : i + 2], 16) + 0.45 * int(paper[i : i + 2], 16)) * share) for i in (1, 3, 5))
+    return f'fill="#{"".join(f"{value:02x}" for value in mixed)}"'
+
+
+def _fitted(wide: float, tall: float, pad: float, aside: float = 0.0) -> tuple[float, float, float]:
     """A drawing's scale, its box's height and its inset from the left in the page's figure box
-    (``style.page_figure``): as wide as the box, or, where that would stand higher than the box's
-    limit, as high as the limit and centred."""
+    (``style.page_figure``) less ``aside`` on the right (a legend's): as wide as that, or, where
+    that would stand higher than the box's limit, as high as the limit and centred."""
     width, _, limit = style.page_figure()
+    width -= aside
     scale = (width - 2 * pad) / wide
     height = tall * scale + 2 * pad + 26
     if height <= limit:
@@ -295,32 +492,51 @@ def top(
     faded: bool = False,
     standalone: bool = True,
     hidden: Sequence[str] = (),
+    labels: bool = False,
+    scheme: palette.Scheme | None = None,
+    scale_bar: bool = False,
+    legend: bool = False,
 ) -> str:
     """The layout from above in the page's figure box (640 wide, at most 560 high), framed by its
-    shapes alone (no boundary drawn): each layer's shapes in drawing order, each label its text at
-    its point, small (its note beside it under the pointer), each mark's outline with its rule over a
-    drawing ``faded`` for it. ``hidden``: layers left out (the implants)."""
+    shapes alone (no boundary drawn): each layer's shapes in drawing order, each mark's outline with
+    its rule over a drawing ``faded`` for it. ``hidden``: layers left out (the implants). With
+    ``labels``, each of the GDS's text labels at its point, small (its note beside it under the
+    pointer); without (the thesis's and the reports' views: owner, 2026-12-04), none. With a
+    ``scheme``, printed (``_printed``): shapes only, in its fixed colours, framed tight. With
+    ``scale_bar``, a scale bar under it; with ``legend``, its layers' colours in a column right of
+    it, the stack's highest on top (``_extras``)."""
     keys = [key for key in geometry.ordered() if key not in hidden and palette.layer(key).visible]
     x0, y0, x1, y1 = geometry.box
     # the shapes' own extent (the boundary's where there are none)
     points = [p for key in keys for polygon in geometry.layers[key] for p in polygon[0]] or [(x0, y0), (x1, y1)]
     left, right = min(x for x, _ in points), max(x for x, _ in points)
     low, high = min(y for _, y in points), max(y for _, y in points)
-    pad = 14.0
-    scale, height, inset = _fitted(right - left, high - low, pad)
+    pad = EDGE_WIDTH if scheme else 14.0
+    aside = _aside(keys) if legend else 0.0
+    scale, height, inset = (_tight if scheme else _fitted)(right - left, high - low, pad, aside)
 
     def at(x: float, y: float) -> tuple[float, float]:
         return (pad + inset + (x - left) * scale, pad + (high - y) * scale)
 
-    groups = []
-    for key in keys:
-        body = "".join(
-            f'<path d="{"".join(_path([at(x, y) for x, y in ring]) for ring in polygon)}" fill-rule="evenodd"/>'
-            for polygon in geometry.layers[key]
-        )
-        groups.append(f'<g class="ly ly-{palette.css_name(key)}">{body}</g>')
+    placed = {
+        key: [[[at(x, y) for x, y in ring] for ring in polygon] for polygon in geometry.layers[key]] for key in keys
+    }
+    ink = _ink((ring for polygons in placed.values() for polygon in polygons for ring in polygon), height)
+    crowded, width = ink > MOST_INK, _width(ink)
+    dense = " dense" if crowded else ""
+    thinned = f' style="--w: {_n(width)}"' if width < EDGE_WIDTH else ""
+    groups = [
+        (_printed(key, scheme, crowded, width=width) if scheme else f'<g class="ly ly-{palette.css_name(key)}">')
+        + "".join(f'<path d="{"".join(_path(ring) for ring in polygon)}" fill-rule="evenodd"/>' for polygon in polygons)
+        + "</g>"
+        for key, polygons in placed.items()
+    ]
+    bar = (scale * geometry.micron, 0.0) if scale_bar else None
+    extra, total = _extras(keys, height, pad, scheme, crowded, bar=bar, aside=aside)
+    if scheme:
+        return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_n(scale * (right - left) + 2 * pad + aside)} {_n(total)}" role="img" aria-label="layout, top view">{"".join(groups)}{extra}</svg>'
     pins = []
-    for label in geometry.labels:
+    for label in geometry.labels if labels else ():
         px, py = at(label.x, label.y)
         tip = ""
         if label.note:
@@ -343,7 +559,12 @@ def top(
         wide, tall = max(x for x, _ in ring) - mx, max(y for _, y in ring) - my
         cx, cy, reach = mx + wide / 2, my + tall / 2, math.hypot(wide, tall) / 2
         text = f"{mark.rule}, {mark.note}" if mark.note else mark.rule
-        classes = " ".join(["mark", *(f"mark-{name}" for name in mark.names())])
+        classes = " ".join(["mark", *(["quiet"] if mark.quiet else []), *(f"mark-{name}" for name in mark.names())])
+        if mark.quiet:  # its own outline alone takes the pointer: no disc, no ring
+            found.append(
+                f'<g class="{classes}"><path d="{_path(ring)}"/><text x="{_n(mx)}" y="{_n(my - 4)}">{escape(text)}</text></g>'
+            )
+            continue
         # a small mark is found by more than its own outline: a clear disc takes the pointer, a ring shows it
         found.append(
             f'<g class="{classes}"><circle class="hit" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(max(reach, 9))}"/>'
@@ -352,9 +573,9 @@ def top(
         )
     tied = f"<style>{links(marks)}</style>" if marks else ""
     return (
-        f'<svg class="layout{" faded" if faded else ""}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(height)}" '
+        f'<svg class="layout{" faded" if faded else ""}{dense}"{thinned} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(total)}" '
         f'role="img" aria-label="layout, top view">{_style(keys, standalone)}{tied}{"".join(groups)}'
-        f"{''.join(found)}{''.join(pins)}{_named(keys, pad, height - 8)}</svg>"
+        f"{''.join(found)}{''.join(pins)}{extra}{_named(keys, pad, height - 8)}</svg>"
     )
 
 
@@ -376,19 +597,32 @@ def _light(nx: float, ny: float, nz: float) -> float:
     )
 
 
+# the true isometric view, as FRIDA's former 3-D page (render_layout3d.py) took it: from a corner's diagonal
+# (azimuth -45 degrees), as high above as it is out (owner, 2026-12-04)
+ISOMETRIC = math.degrees(math.atan(1 / math.sqrt(2)))  # 35.26 degrees
+
+
 def solid(
     geometry: Geometry,
     heights: Mapping[str, tuple[float, float]],
     *,
-    azimuth: float = -35.0,
-    elevation: float = 35.0,
+    azimuth: float = -45.0,
+    elevation: float = ISOMETRIC,
     stretch: float = 1.0,
     standalone: bool = True,
+    scheme: palette.Scheme | None = None,
+    scale_bar: bool = False,
+    legend: bool = False,
 ) -> str:
     """The layout as solids in the page's figure box, seen from ``azimuth`` degrees around it and ``elevation``
     above (orthographic): each layer's shapes extruded between its ``heights`` (in the geometry's
     unit, times ``stretch`` where a stack is thin beside its extent: a board's), the walls that face
-    the viewer and the tops drawn far to near, layer by layer from the lowest."""
+    the viewer and the tops drawn far to near, layer by layer from the lowest. With a ``scheme``,
+    printed (``_printed``): in its fixed colours, each face's shade mixed in, framed tight. With
+    ``scale_bar``, its two near bottom edges dimensioned, the block's length along each to the
+    nearest µm (``_dimensions``; owner, 2026-12-04: a length across the screen is no length of the
+    layout, and a bar under the box stood too far from it); with ``legend``, its layers right of it
+    (``_extras``)."""
     turn, tilt = math.radians(azimuth), math.radians(elevation)
     keys = [key for key in geometry.ordered() if key in heights and palette.layer(key).visible]
     keys.sort(key=lambda key: (heights[key][1], heights[key][0]))
@@ -434,27 +668,55 @@ def solid(
         return '<svg class="layout" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 40"></svg>'
     left, right = min(p[0] for p in every), max(p[0] for p in every)
     up, down = min(p[1] for p in every), max(p[1] for p in every)
-    pad = 14.0
-    scale, height, inset = _fitted(right - left, down - up, pad)
+    pad = max(EDGE_WIDTH if scheme else 14.0, 14.0 if scale_bar else 0.0)  # room for the dimensions
+    aside = _aside(keys) if legend else 0.0
+    scale, height, inset = (_tight if scheme else _fitted)(right - left, down - up, pad, aside)
 
     def at(point: tuple[float, float, float]) -> tuple[float, float]:
         return (pad + inset + (point[0] - left) * scale, pad + (point[1] - up) * scale)
 
-    lit = f"{_light(0.0, 0.0, 1.0) * 100:.0f}%"
+    lit = _light(0.0, 0.0, 1.0)
+    placed = [[at(p) for p in wall] for _, walls, _ in drawn for _, wall, _ in walls]
+    placed += [[at(p) for p in ring] for _, _, tops in drawn for rings in tops for ring in rings]
+    ink = _ink(placed, height)
+    crowded, width = ink > MOST_INK, _width(ink)
+    dense = " dense" if crowded else ""
+    thinned = f' style="--w: {_n(width)}"' if width < EDGE_WIDTH else ""
     groups = []
     for key, walls, tops in drawn:
         body = "".join(
-            f'<path d="{_path([at(p) for p in wall])}" style="--l:{shade * 100:.0f}%"/>' for _, wall, shade in walls
+            f'<path d="{_path([at(p) for p in wall])}" {_paint(shade, key, scheme)}/>' for _, wall, shade in walls
         )
         body += "".join(
-            f'<path class="top" d="{"".join(_path([at(p) for p in ring]) for ring in rings)}" fill-rule="evenodd" style="--l:{lit}"/>'
+            f'<path class="top" d="{"".join(_path([at(p) for p in ring]) for ring in rings)}" fill-rule="evenodd" {_paint(lit, key, scheme)}/>'
             for rings in tops
         )
-        groups.append(f'<g class="solid ly ly-{palette.css_name(key)}">{body}</g>')
+        opened = (
+            _printed(key, scheme, crowded, solid=True, width=width)
+            if scheme
+            else f'<g class="solid ly ly-{palette.css_name(key)}">'
+        )
+        groups.append(f"{opened}{body}</g>")
+    extra, total = _extras(keys, height, pad, scheme, crowded, bar=None, aside=aside, solid=True)
+    if scale_bar and keys:  # the block's two near bottom edges, dimensioned
+        floor = min(heights[key][0] for key in keys)
+        xs = [x for key in keys for polygon in geometry.layers[key] for x, _ in polygon[0]]
+        ys = [y for key in keys for polygon in geometry.layers[key] for _, y in polygon[0]]
+        corners = [((x, y), at(project(x, y, floor))) for x in (min(xs), max(xs)) for y in (min(ys), max(ys))]
+        nearest = max(corners, key=lambda corner: corner[1][1])
+        ends = (min(corners, key=lambda corner: corner[1][0]), max(corners, key=lambda corner: corner[1][0]))
+        dimensioned, lowest = _dimensions([(ends[0], nearest), (nearest, ends[1])], geometry.micron, scheme)
+        extra += dimensioned
+        total = max(total, lowest)
+    if scheme:
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_n(scale * (right - left) + 2 * pad + aside)} {_n(total)}" '
+            f'role="img" aria-label="layout as solids, from {azimuth:g} degrees">{"".join(groups)}{extra}</svg>'
+        )
     return (
-        f'<svg class="layout" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(height)}" role="img" '
+        f'<svg class="layout{dense}"{thinned} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(total)}" role="img" '
         f'aria-label="layout as solids, from {azimuth:g} degrees">{_style(keys, standalone)}{"".join(groups)}'
-        f"{_named(keys, pad, height - 8)}</svg>"
+        f"{extra}{_named(keys, pad, height - 8)}</svg>"
     )
 
 
@@ -488,7 +750,13 @@ def views(name: str, drawings: Sequence[tuple[str, str]], title: str = "") -> st
     return f'<div class="views views-{slug}"><style>{rules}</style><fieldset>{said}{buttons}</fieldset>{shown}</div>'
 
 
-SIDES = (-35, 55, 145, 235)  # the sides a report's solids are seen from
+EDGE = "#000000"  # every layout shape's edge, the same on a light and a dark page
+EDGE_WIDTH = 0.6  # its width on screen (non-scaling)
+# the share of a drawing its black edges may cover; past it (a channel's thousands of small shapes would
+# darken under them) each shape is edged in its layer's own colour instead (owner, 2026-12-04)
+MOST_INK = 0.6
+THINNEST = 0.08  # an edge's least width, however dense its drawing: thinner, it is gone  # past it: the ADC digital, a channel, a capacitor array as solids; short of it: a comparator
+SIDES = (-45, 45, 135, 225)  # the sides a report's solids are seen from: the four isometric diagonals
 MOST_CORNERS = 8_000  # a layout's corners up to which a report draws its solids (each side draws every wall)
 MOST_MARKS = 200  # a check's marks drawn on a layout
 MOST_PINS_SHOWN = 24  # a layout's pin labels shown at first (more: hidden until their box is ticked)
@@ -499,12 +767,13 @@ def shown_keys(geometry: Geometry) -> list[str]:
     return [key for key in geometry.ordered() if palette.layer(key).visible]
 
 
-def toggles(geometry: Geometry, *, marks: bool = False) -> str:
+def toggles(geometry: Geometry, *, marks: bool = False, labels: bool = False) -> str:
     """A drawing's own boxes: one that shows its pin labels (ticked at first up to
-    ``MOST_PINS_SHOWN`` of them), where it has any, and one that shows a check's marks on it (its
-    annotations). They act on the drawing they stand in (``drawn``) and print as they are set."""
+    ``MOST_PINS_SHOWN`` of them), where it has any and draws them (``labels``, as ``top`` takes it),
+    and one that shows a check's marks on it (its annotations). They act on the drawing they stand
+    in (``drawn``) and print as they are set."""
     boxes = []
-    if geometry.labels:
+    if labels and geometry.labels:
         ticked = " checked" if len(geometry.labels) <= MOST_PINS_SHOWN else ""
         boxes.append(
             f'<label><input type="checkbox" class="show-pins"{ticked}> pin labels ({len(geometry.labels)})</label> '

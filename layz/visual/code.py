@@ -88,8 +88,10 @@ def _statement(words: list[str], picks: Collection[str]) -> str:
 
 def _instance(words: list[str], picks: Collection[str]) -> str:
     """An instance's line: its name, its nets (each a pick where the drawing has the net), its model
-    or cell (the last word that is no parameter; a two-pin element's third), its parameters. The
-    whole line a pick where the drawing has the instance."""
+    or cell (the last word that is no parameter; a two-pin element's third), its parameters. Its
+    name a pick where the drawing has the instance: the name alone, not the line, so a net picked
+    inside the line picks its net only (a pick inside a pick would light both, and a style sheet
+    cannot tell them apart: a ``:has()`` inside a ``:has()`` is no valid selector)."""
     named = [index for index, word in enumerate(words) if not word.isspace()]
     name = words[named[0]]
     plain = [index for index in named[1:] if "=" not in words[index] and words[index] != "/"]
@@ -100,7 +102,12 @@ def _instance(words: list[str], picks: Collection[str]) -> str:
         if word.isspace():
             out.append(word)
         elif index == named[0]:
-            out.append(_span("i", word))
+            key = device_key(word)
+            out.append(
+                f'<span class="i pick pick-{pick.name(key)}" tabindex="0">{escape(word)}</span>'
+                if key in picks
+                else _span("i", word)
+            )
         elif "=" in word:
             out.append(_parameter(word))
         elif index in nets:
@@ -109,9 +116,7 @@ def _instance(words: list[str], picks: Collection[str]) -> str:
             out.append(_span("v" if _NUMBER.match(word) else "m", word))
         else:
             out.append(escape(word))
-    text = "".join(out)
-    key = device_key(name)
-    return f'<span class="pick pick-{pick.name(key)}" tabindex="0">{text}</span>' if key in picks else text
+    return "".join(out)
 
 
 def spice(text: str, picks: Collection[str] = ()) -> str:

@@ -26,17 +26,26 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-# the layer colours of the web viewer's former (Nord) palette: M1, M2, ... and the vias above each
-METALS = ["#5E81AC", "#B48EAD", "#D08770", "#EBCB8B", "#8FBCBB", "#88C0D0", "#81A1C1", "#A3BE8C", "#BF616A"]
+from . import palette
+
+
+def _tone(key: str) -> str:
+    """A layer's colour as a layout drawing gives it (``palette.layer``: the light page's fill), so a
+    3-D stack's layers are the colours of every other drawing of them (owner, 2026-12-04)."""
+    return palette.layer(key).fill(palette.Scheme.LIGHT)
+
+
+# the layers the palette colours take its colours; the others (a p-well, a capacitor's plate, a pad)
+# and the materials theirs
 FIXED = {
-    "OD": {"color": "#A3BE8C", "roughness": 0.6},
-    "PO": {"color": "#BF616A", "roughness": 0.55},
-    "CO": {"color": "#4C566A", "metallic": 0.5, "roughness": 0.4},
-    "NW": {"color": "#8FBCBB", "roughness": 0.7, "alpha": 0.55},
+    "OD": {"color": _tone("OD"), "roughness": 0.6},
+    "PO": {"color": _tone("PO"), "roughness": 0.55},
+    "CO": {"color": _tone("CO"), "metallic": 0.5, "roughness": 0.4},
+    "NW": {"color": _tone("NW"), "roughness": 0.7, "alpha": 0.55},
     "PW": {"color": "#D08770", "roughness": 0.7, "alpha": 0.35},
-    "DNW": {"color": "#81A1C1", "roughness": 0.7, "alpha": 0.45},
-    "NP": {"color": "#88C0D0", "roughness": 0.7, "alpha": 0.6},
-    "PP": {"color": "#D08770", "roughness": 0.7, "alpha": 0.6},
+    "DNW": {"color": _tone("DNW"), "roughness": 0.7, "alpha": 0.45},
+    "NP": {"color": _tone("NP"), "roughness": 0.7, "alpha": 0.6},
+    "PP": {"color": _tone("PP"), "roughness": 0.7, "alpha": 0.6},
     "MIM": {"color": "#EBCB8B", "metallic": 0.6, "roughness": 0.35},
     "DPW": {"color": "#D08770", "roughness": 0.7, "alpha": 0.45},
     "NLAYER": {"color": "#88C0D0", "roughness": 0.7, "alpha": 0.5},
@@ -52,11 +61,12 @@ ALUMINIUM = {"color": "#D8DEE9", "metallic": 0.9, "roughness": 0.3}
 
 
 def metal(n: int) -> dict[str, Any]:
-    return {"color": METALS[(n - 1) % len(METALS)], "metallic": 0.55, "roughness": 0.35}
+    return {"color": _tone(f"M{n}"), "metallic": 0.55, "roughness": 0.35}
 
 
 def via(n: int) -> dict[str, Any]:
-    return {"color": METALS[n % len(METALS)], "metallic": 0.55, "roughness": 0.35}
+    """Via ``n`` (from metal ``n`` up), in its own metal's colour."""
+    return {"color": _tone(f"V{n}"), "metallic": 0.55, "roughness": 0.35}
 
 
 def nominal_stack(roles: dict[str, list[int]], scale: float) -> list[dict[str, Any]]:

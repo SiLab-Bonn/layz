@@ -152,7 +152,7 @@ def density(ramp: Ramp = Ramp.DENSITY) -> tuple[str, ...]:
 
 
 class LayerGroup(Enum):
-    """What a layout layer is, which decides how it is drawn: a well outlined, an implant outlined
+    """What a layout layer is, which decides how it is drawn: a well shaded, an implant outlined
     and hidden, the front end and the metals filled, the cuts filled densely, a pin outlined."""
 
     WELL = auto()
@@ -186,16 +186,20 @@ class LayerStyle:
 
 
 def metal_hue(level: int) -> Hue:
-    """The hue of metal ``level`` (from 1), round the colour wheel from blue to green the warm way:
-    blue, purple, red, orange, yellow, green, then brown for a stack of more."""
-    cycle = (Hue.BLUE, Hue.PURPLE, Hue.RED, Hue.ORANGE, Hue.YELLOW, Hue.GREEN, Hue.BROWN)
+    """The hue of metal ``level`` (from 1), as matplotlib's plots take their colours: blue, red,
+    green from the first metal up, then yellow, purple and orange, and round again (owner,
+    2026-12-04). The active area and the gate are purple and orange (``layer``), so the stack from
+    the active area up runs through the six hues twice: the active area, the gate and the first
+    four metals, then the fifth metal up (purple, orange, blue, red, green), and a nine-metal
+    stack's bottom and top look alike."""
+    cycle = (Hue.BLUE, Hue.RED, Hue.GREEN, Hue.YELLOW, Hue.PURPLE, Hue.ORANGE)
     return cycle[(level - 1) % len(cycle)]
 
 
 def layer(key: str) -> LayerStyle:
     """The style of a layer by its generic key (a kit's ``layout.tech.LAYERS``): ``NW`` and ``DNW``
     the wells, ``PP`` and ``NP`` the implants, ``OD`` the active area, ``PO`` the gate, ``CO`` the
-    contact, ``M<n>`` a metal and ``V<n>`` the cut above it (in the hue of the metal it rises to),
+    contact, ``M<n>`` a metal and ``V<n>`` the cut above it (in its metal's hue: via1 as metal1),
     ``BND`` the boundary, ``<key>.PIN`` a layer's pin shapes; any other key a quiet outline."""
     if key.endswith(".PIN"):
         base = layer(key[: -len(".PIN")])
@@ -207,20 +211,20 @@ def layer(key: str) -> LayerStyle:
     cut = re.fullmatch(r"V(\d+)", key)
     if cut:
         level = int(cut[1])
-        return LayerStyle(metal_hue(level + 1), LayerGroup.CUT, 0.9, None, True, 11 + 2 * level)
+        return LayerStyle(metal_hue(level), LayerGroup.CUT, 0.9, None, True, 11 + 2 * level)
     match key:
         case "DNW":
             return LayerStyle(Hue.BROWN, LayerGroup.WELL, 0.0, (6, 4), False, 0)
         case "NW":
-            return LayerStyle(Hue.BROWN, LayerGroup.WELL, 0.0, (6, 4), True, 1)
+            return LayerStyle(Hue.BROWN, LayerGroup.WELL, 0.25, None, True, 1)
         case "PP":
             return LayerStyle(Hue.ORANGE, LayerGroup.IMPLANT, 0.0, (3, 3), False, 2)
         case "NP":
             return LayerStyle(Hue.BLUE, LayerGroup.IMPLANT, 0.0, (3, 3), False, 2.1)
-        case "OD":
-            return LayerStyle(Hue.GREEN, LayerGroup.FRONT, 0.5, None, True, 4)
+        case "OD":  # purple and orange, as the fifth and sixth metals (``metal_hue``)
+            return LayerStyle(Hue.PURPLE, LayerGroup.FRONT, 0.5, None, True, 4)
         case "PO":
-            return LayerStyle(Hue.RED, LayerGroup.FRONT, 0.5, None, True, 5)
+            return LayerStyle(Hue.ORANGE, LayerGroup.FRONT, 0.5, None, True, 5)
         case "CO":
             return LayerStyle(Hue.DARK, LayerGroup.CUT, 0.9, None, True, 6)
         case "BND":

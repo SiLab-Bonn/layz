@@ -12,7 +12,7 @@ inside it, no script, the browser's own fonts, following its light or dark schem
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from html import escape
@@ -42,10 +42,12 @@ class Status(Enum):
 class Code:
     """A text shown as it is (a netlist), its parts told apart where its language is known
     (``flow.visual.code``: a SPICE netlist's statements, instances and parameters; its instances'
-    lines and nets then pick the parts of the step's drawings that carry their names)."""
+    lines and nets then pick the parts of the step's drawings that carry their names). ``title``
+    its button's label where it shares the tables' column with others (``Step.tables``)."""
 
     text: str
     language: Language = Language.PLAIN
+    title: str = ""
 
 
 @dataclass
@@ -75,13 +77,15 @@ class Step:
     figures (a figure ``<kind>`` or ``<kind>__<net>``, ``tab_kind``) shown behind tabs, in this
     order, each with its tab's label; a tab of several nets a selector of them. ``sections``: its
     results one kind at a time, each a step of its own (its name its heading, under the step's
-    own row; no status, not in the summary)."""
+    own row; no status, not in the summary). ``tables`` may hold listings too (a netlist beside
+    its device table): several then take the column one at a time, a radio button to each (its
+    ``title``), the first shown at first."""
 
     name: str
     status: Status | None = None
     result: str = ""
     seconds: float | None = None
-    tables: list[Table] = field(default_factory=list)
+    tables: Sequence[Table | Code] = field(default_factory=list)
     shown: list[Shown] = field(default_factory=list)
     wide: list[Shown] = field(default_factory=list)
     across: bool = False
@@ -221,12 +225,14 @@ def page_css() -> str:
         ".tabs fieldset.kinds { border-bottom: 1px solid var(--guide); padding-bottom: .3em; }\n"
         ".views .group { margin-right: .6em; }\n"
         # a step's wide part: under its tables and figures across both columns, fitted to the page's
-        # width, or at its own size behind a scroll bar while its box is ticked
+        # width, or the window's while its box is ticked (a schematic seen large)
         ".row > .wide { grid-column: 1 / -1; overflow-x: auto; position: static; }\n"
+        ".row > .wide > label { display: block; margin-bottom: .3em; }\n"
+        ".row > .wide:has(.wide-full:checked) { width: 100vw; position: relative; left: 50%; transform: translateX(-50%); }\n"
+        ".row > .wide:has(.wide-full:checked) svg { width: 100%; max-width: none; height: auto; }\n"
+        # a listing in the tables' column at the tables' size (a monospace face would else shrink it)
+        ".row > :first-child pre { font-size: 1rem; }\n" + pick.css() + code.css() + print_css()
         # what picks a part of a drawing (a table's row, a listing's line), a listing's colours, the page on paper
-        + pick.css()
-        + code.css()
-        + print_css()
     )
 
 
@@ -363,7 +369,16 @@ def _row_html(step: Step, place: str) -> str:
     where their figures stood), its wide part under both; ``place`` tells its figures and tabs from
     the page's others."""
     picks = {key for item in (*step.shown, *step.wide) if isinstance(item, Drawing) for key in item.keys}
-    tables = "".join(_table_html(table, picks) for table in step.tables)
+
+    def left(item: Table | Code) -> str:
+        return _table_html(item, picks) if isinstance(item, Table) else code.listing(item.text, item.language, picks)
+
+    if len(step.tables) > 1 and any(isinstance(item, Code) for item in step.tables):
+        tables = layout.views(
+            f"{place}-tables", [(item.title or f"{index + 1}", left(item)) for index, item in enumerate(step.tables)]
+        )
+    else:
+        tables = "".join(left(item) for item in step.tables)
 
     def one(index: int, item: Shown) -> str:
         if isinstance(item, Plot):
@@ -401,8 +416,11 @@ def _row_html(step: Step, place: str) -> str:
 
     right = f"<div>{drawn(step.shown, 0)}</div>" if step.shown or step.wide else ""
     wide = (
-        f'<div class="wide">{drawn(step.wide, len(step.shown))}</div>' if step.wide else ""
-    )  # fitted to the page's width
+        f'<div class="wide"><label><input type="checkbox" class="wide-full"> full width</label>'
+        f"{drawn(step.wide, len(step.shown))}</div>"
+        if step.wide
+        else ""
+    )  # fitted to the page's width, or the window's while its box is ticked
     return f'<div class="row{" across" if step.across else ""}"><div>{tables}</div>{right}{wide}</div>'
 
 
@@ -437,7 +455,11 @@ def _row_markdown(step: Step, place: str, folder: Path, pdf: bool) -> list[str]:
     into ``folder`` under ``place`` (a plot as PDF beside it where ``pdf``)."""
     lines = ['<div class="row">', "<div>", ""]
     for table in step.tables:
-        lines += [table.markdown(hide=("pass",)), ""]
+        if isinstance(table, Code):
+            fence = "```spice" if table.language is Language.SPICE else "```"
+            lines += [fence, table.text.rstrip("\n"), "```", ""]
+        else:
+            lines += [table.markdown(hide=("pass",)), ""]
     lines += ["</div>"]
     if step.shown or step.wide:
         lines += ["<div>", ""]

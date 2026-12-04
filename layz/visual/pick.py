@@ -29,6 +29,18 @@ def css() -> str:
     )
 
 
+def crossed(names: Iterable[str], source: str, target: str, lit: str) -> str:
+    """The rules that tie two drawings of one row by their parts' keys: while a part of class
+    ``source`` is under the pointer, the parts of class ``target`` with its key take ``lit`` (as
+    ``rules``' own: a selector's tail and its declarations each, several split by a line)."""
+    out = []
+    for each in dict.fromkeys(names):
+        hovered = f".row:has(.{source}-{each}:hover) .{target}-{each}"
+        out.append(f"{hovered} {{ opacity: 1; }}")
+        out += [f"{hovered}{tail}" for tail in lit.splitlines() if tail.strip()]
+    return "\n".join(out)
+
+
 def rules(names: Iterable[str], part: str, lit: str, faded: float = 0.15, fade: str | None = None) -> str:
     """The rules that tie picks to a drawing's parts of class ``part``: every part fades (to
     ``faded`` of itself) while any pick of the row is active, but the active pick's own, which take
