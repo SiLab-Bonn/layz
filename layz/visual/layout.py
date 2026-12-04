@@ -306,6 +306,11 @@ def _width(ink: float) -> float:
     return EDGE_WIDTH if ink <= MOST_INK else max(THINNEST, EDGE_WIDTH * math.sqrt(MOST_INK / ink))
 
 
+def _w(width: float) -> str:
+    """An edge's width as written: to a hundredth (``_n``'s tenth would make 0.25 a 0.2)."""
+    return f"{width:.2f}".rstrip("0").rstrip(".")
+
+
 def _ink(rings: Iterable[Sequence[tuple[float, float]]], height: float) -> float:
     """The share of a drawing's figure box (640 wide, ``height`` high) its shapes' edges would
     cover: every ring's length in the box times the edge's width, over the box's area."""
@@ -457,7 +462,7 @@ def _printed(key: str, scheme: palette.Scheme, dense: bool, *, solid: bool = Fal
         opacity = style.opacity
         dash = f' stroke-dasharray="{_n(style.dash[0])} {_n(style.dash[1])}"' if style.dash else ""
     return (
-        f'<g{fill} fill-opacity="{_n(opacity)}" stroke="{edge}" stroke-width="{_n(width)}" '
+        f'<g{fill} fill-opacity="{_n(opacity)}" stroke="{edge}" stroke-width="{_w(width)}" '
         f'stroke-linejoin="round"{dash}>'
     )
 
@@ -682,7 +687,7 @@ def solid(
     ink = _ink(placed, height)
     crowded, width = ink > MOST_INK, _width(ink)
     dense = " dense" if crowded else ""
-    thinned = f' style="--w: {_n(width)}"' if width < EDGE_WIDTH else ""
+    thinned = f' style="--w: {_w(width)}"' if width < EDGE_WIDTH else ""
     groups = []
     for key, walls, tops in drawn:
         body = "".join(
@@ -755,8 +760,9 @@ EDGE = "#000000"  # every layout shape's edge, the same on a light and a dark pa
 EDGE_WIDTH = 0.6  # its width on screen (non-scaling)
 # the share of a drawing its black edges may cover; past it (a channel's thousands of small shapes would
 # darken under them) each shape is edged in its layer's own colour instead (owner, 2026-12-04)
-MOST_INK = 0.6
-THINNEST = 0.08  # an edge's least width, however dense its drawing: thinner, it is gone  # past it: the ADC digital, a channel, a capacitor array as solids; short of it: a comparator
+MOST_INK = 0.6  # past it: the ADC digital, a channel, a capacitor array as solids; short of it: a comparator
+# a solid's edges' least width, however dense it is: the owner's best for a large layout (2026-12-04)
+THINNEST = 0.25
 SIDES = (-45, 45, 135, 225)  # the sides a report's solids are seen from: the four isometric diagonals
 MOST_CORNERS = 8_000  # a layout's corners up to which a report draws its solids (each side draws every wall)
 MOST_MARKS = 200  # a check's marks drawn on a layout
