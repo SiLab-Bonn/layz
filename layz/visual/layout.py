@@ -298,10 +298,12 @@ def _named(keys: Sequence[str], x: float, y: float) -> str:
 
 
 def _width(ink: float) -> float:
-    """A drawing's edges' width: ``EDGE_WIDTH`` while its edges cover no more than ``MOST_INK`` of
-    it (``_ink``), past that as much thinner as keeps them to that share, so a large layout's
-    edges do not drown its fills (owner, 2026-12-04); never under ``THINNEST``."""
-    return EDGE_WIDTH if ink <= MOST_INK else max(THINNEST, EDGE_WIDTH * MOST_INK / ink)
+    """A solid's edges' width: ``EDGE_WIDTH`` while its edges cover no more than ``MOST_INK`` of it
+    (``_ink``), past that thinner by the square root of how far past, so a large layout's edges do
+    not drown its faces (owner, 2026-12-04: thinner the larger the structure, but not so much);
+    never under ``THINNEST``. A top view keeps ``EDGE_WIDTH``: its fills are half clear, and its
+    dense edges are what keep a capacitor array's stacked metals from fading toward the page."""
+    return EDGE_WIDTH if ink <= MOST_INK else max(THINNEST, EDGE_WIDTH * math.sqrt(MOST_INK / ink))
 
 
 def _ink(rings: Iterable[Sequence[tuple[float, float]]], height: float) -> float:
@@ -522,11 +524,10 @@ def top(
         key: [[[at(x, y) for x, y in ring] for ring in polygon] for polygon in geometry.layers[key]] for key in keys
     }
     ink = _ink((ring for polygons in placed.values() for polygon in polygons for ring in polygon), height)
-    crowded, width = ink > MOST_INK, _width(ink)
+    crowded = ink > MOST_INK
     dense = " dense" if crowded else ""
-    thinned = f' style="--w: {_n(width)}"' if width < EDGE_WIDTH else ""
     groups = [
-        (_printed(key, scheme, crowded, width=width) if scheme else f'<g class="ly ly-{palette.css_name(key)}">')
+        (_printed(key, scheme, crowded) if scheme else f'<g class="ly ly-{palette.css_name(key)}">')
         + "".join(f'<path d="{"".join(_path(ring) for ring in polygon)}" fill-rule="evenodd"/>' for polygon in polygons)
         + "</g>"
         for key, polygons in placed.items()
@@ -573,7 +574,7 @@ def top(
         )
     tied = f"<style>{links(marks)}</style>" if marks else ""
     return (
-        f'<svg class="layout{" faded" if faded else ""}{dense}"{thinned} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(total)}" '
+        f'<svg class="layout{" faded" if faded else ""}{dense}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(total)}" '
         f'role="img" aria-label="layout, top view">{_style(keys, standalone)}{tied}{"".join(groups)}'
         f"{''.join(found)}{''.join(pins)}{extra}{_named(keys, pad, height - 8)}</svg>"
     )
