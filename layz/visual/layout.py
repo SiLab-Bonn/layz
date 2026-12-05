@@ -316,11 +316,26 @@ def _w(width: float) -> str:
     return f"{width:.2f}".rstrip("0").rstrip(".")
 
 
+INK_CELL = 10.0  # the side of a cell of the figure box (640 wide) ``_ink`` counts as taken or empty
+
+
 def _ink(rings: Iterable[Sequence[tuple[float, float]]], height: float) -> float:
-    """The share of a drawing's figure box (640 wide, ``height`` high) its shapes' edges would
-    cover: every ring's length in the box times the edge's width, over the box's area."""
-    length = sum(math.dist(ring[index - 1], point) for ring in rings for index, point in enumerate(ring))
-    return length * EDGE_WIDTH / (640 * height)
+    """The share of the part of a drawing's figure box (640 wide, ``height`` high) its shapes take
+    that their edges would cover: every ring's length times the edge's width, over the area of the
+    ``INK_CELL`` squares some ring's bounding box reaches. Over the whole box, a packed structure
+    beside empty room (a unit-capacitor column on a wide driver band) would count as sparse, its
+    shapes edged black into a black block."""
+    length, taken = 0.0, set()
+    for ring in rings:
+        length += sum(math.dist(ring[index - 1], point) for index, point in enumerate(ring))
+        xs, ys = [point[0] for point in ring], [point[1] for point in ring]
+        taken.update(
+            (column, row)
+            for column in range(math.floor(min(xs) / INK_CELL), math.floor(max(xs) / INK_CELL) + 1)
+            for row in range(math.floor(min(ys) / INK_CELL), math.floor(max(ys) / INK_CELL) + 1)
+        )
+    area = min(len(taken) * INK_CELL * INK_CELL, 640 * height) or 640 * height
+    return length * EDGE_WIDTH / area
 
 
 AWAY = 16.0  # a dimension line's distance from its edge, on screen (owner, 2026-12-04: a little farther out)
