@@ -962,18 +962,19 @@ def overview(
     stretch: float = 1.0,
     sides: Sequence[float] = SIDES,
     most: int | None = MOST_CORNERS,
+    edges: Edges = Edges.AUTO,
 ) -> tuple[str, str]:
     """A layout as a report shows it: for a page, its layers' legend over its views behind a switch
     (``name`` tells it from the page's others): from above, then as solids seen from ``sides``
     where ``heights`` are given and it has at most ``most`` corners (None: any; ``stretch`` as
-    ``solid`` takes it); for Markdown, the view from above."""
-    made = [("top", top(geometry, standalone=False))]
+    ``solid`` takes it); for Markdown, the view from above. ``edges``: how its shapes are edged (``Edges``)."""
+    made = [("top", top(geometry, standalone=False, edges=edges))]
     if heights and (most is None or geometry.points() <= most):
         made += [
-            (f"{side:g}°", solid(geometry, heights, azimuth=side, stretch=stretch, standalone=False)) for side in sides
+            (f"{side:g}°", solid(geometry, heights, azimuth=side, stretch=stretch, standalone=False, edges=edges)) for side in sides
         ]
     shown = views(name, made) if len(made) > 1 else made[0][1]
-    return drawn(toggles(geometry), legend(shown_keys(geometry)), shown), top(geometry)
+    return drawn(toggles(geometry), legend(shown_keys(geometry)), shown), top(geometry, edges=edges)
 
 
 @dataclass
@@ -1223,14 +1224,14 @@ def finding_marks(
     return marks
 
 
-def marked(geometry: Geometry, marks: Sequence[Mark]) -> tuple[str, str, tuple[str, ...]]:
+def marked(geometry: Geometry, marks: Sequence[Mark], edges: Edges = Edges.AUTO) -> tuple[str, str, tuple[str, ...]]:
     """A layout from above, faded, with a check's marks on it: for a page (with its own boxes, pin
     labels and the marks, and its layers' legend, as ``overview``'s), for Markdown, and the keys
-    the marks carry (what the step's tables' rows can pick)."""
+    the marks carry (what the step's tables' rows can pick). ``edges``: as ``top``'s."""
     keys = tuple(dict.fromkeys(key for mark in marks for key in (mark.keys or (mark.rule,))))
     page = drawn(
         toggles(geometry, marks=True),
         legend(shown_keys(geometry)),
-        top(geometry, marks=marks, faded=True, standalone=False),
+        top(geometry, marks=marks, faded=True, standalone=False, edges=edges),
     )
-    return page, top(geometry, marks=marks, faded=True), keys
+    return page, top(geometry, marks=marks, faded=True, edges=edges), keys

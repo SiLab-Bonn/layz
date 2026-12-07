@@ -19,9 +19,10 @@ from pathlib import Path
 
 from layz.report.board import NM, copper
 from layz.visual import layout
-from layz.visual.layout import Finding, Geometry, Label, Mark
+from layz.visual.layout import Edges, Finding, Geometry, Label, Mark
 
 MOST_MARKS = 200  # findings drawn on a layout
+EDGES = Edges.LAYER  # every shape edged in its layer's own colour, never black (owner, 2026-12-07)
 MOST_LABELS = 400  # a layout's labels drawn (beyond 24 hidden at first: the drawing's pin-labels box shows them)
 
 
@@ -109,7 +110,7 @@ def views(name: str, b: Board) -> tuple[str, str]:
     """A layout's drawings for a page (its layers' legend, then from above and as solids from two
     sides behind a switch, whatever its size) and the one a Markdown page shows (from above):
     layz.visual.layout.overview, as FRIDA's reports draw a layout."""
-    return layout.overview(name, b.geometry, b.heights, stretch=b.stretch, sides=(-35, 145), most=None)
+    return layout.overview(name, b.geometry, b.heights, stretch=b.stretch, sides=(-35, 145), most=None, edges=EDGES)
 
 
 def marks(boxes: list[dict], b: Board, listed: Collection[str] = ()) -> list[Mark]:
@@ -125,7 +126,7 @@ def marks(boxes: list[dict], b: Board, listed: Collection[str] = ()) -> list[Mar
 def marked(boxes: list[dict], b: Board, listed: Collection[str] = ()) -> tuple[str, str, tuple[str, ...]]:
     """A layout from above, faded, a check's findings marked on it: for a page, for Markdown, and
     the keys its marks carry (what the step's tables' rows can pick)."""
-    return layout.marked(b.geometry, marks(boxes, b, listed))
+    return layout.marked(b.geometry, marks(boxes, b, listed), edges=EDGES)
 
 
 def kicad(light: Path, dark: Path | None, about: str, wide: bool = False) -> str:

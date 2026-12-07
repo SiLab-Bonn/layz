@@ -778,7 +778,8 @@ def test_report_of_a_run(tmp_path):
     assert "<td>setup/route.net</td>" in step["inputs"] and "board/route.hyp" not in step["inputs"].split("<table>")[1] and "<td>F.Cu</td><td>metal</td>" in step["inputs"] and "<td>Metal 4</td>" in step["inputs"] and "<td>U1.1 U2.1</td>" in step["inputs"]
     assert re.search(r"<td>pins</td><td>\d+ in the layout, on \d+ nets</td>", step["inputs"])
     # the layout: from above and as solids behind a switch, under its layers' legend and its own pin-labels box; its layers' colours in the page
-    assert 'class="layers layout"' in step["inputs"] and step["inputs"].count('type="radio"') == 3 and step["inputs"].count('<svg class="layout"') == 3 and 'class="solid ly ly-M4"' in step["inputs"]
+    assert 'class="layers layout"' in step["inputs"] and step["inputs"].count('type="radio"') == 3 and step["inputs"].count('<svg class="layout dense"') == 3 and 'class="solid ly ly-M4"' in step["inputs"]
+    assert 'stroke="#000000"' not in step["inputs"]  # every shape edged in its layer's own colour (Edges.LAYER), none black
     assert all(f".ly-{key} " in page and f"--{key}-f:" in page for key in ("M3", "M4", "V3"))
     # the checks keep their columns but the verdict (a row's colour says it: failed red, kept green); rules.csv (inside violations.csv) is not shown again
     assert [columns(h) for h in heads["drc"]] == [["rule", "violations"]] and [columns(h) for h in heads["lvs"]] == [["check", "count"], ["kind", "what"]]
@@ -786,7 +787,7 @@ def test_report_of_a_run(tmp_path):
     # DRC as every step: its rules in the tables' column at their width, the layout beside them; a rule's row picks its marks on the faded layout, the mark at the place of two rules carries both
     assert '<div class="row">' in step["drc"] and "across" not in step["drc"] and 'class="show-marks" checked> annotations' in step["drc"] and 'class="layers layout"' in step["drc"]
     assert '<tr class="fail pick pick-R-space" tabindex="0"><td>R.space</td><td class="n">2</td></tr>' in step["drc"] and '<tr class="fail pick pick-R-width" tabindex="0"><td>R.width</td><td class="n">1</td></tr>' in step["drc"]
-    assert '<svg class="layout faded"' in step["drc"] and re.findall(r'<g class="(mark[^"]*)">', step["drc"]) == ["mark mark-R-space mark-R-width", "mark mark-R-space"] and ">2 rules</text>" in step["drc"] and ">R.space</text>" in step["drc"]
+    assert '<svg class="layout faded dense"' in step["drc"] and re.findall(r'<g class="(mark[^"]*)">', step["drc"]) == ["mark mark-R-space mark-R-width", "mark mark-R-space"] and ">2 rules</text>" in step["drc"] and ">R.space</text>" in step["drc"]
     assert all(f".row:has(.pick-{key}:is(:hover, :focus)) .mark-{key} {{ opacity: 1; }}" in step["drc"] for key in ("R-space", "R-width"))
     # LVS: each finding's row picks its own marks (its text their key), a kind's row all marks of the kind
     assert '<tr class="pick pick-SIG-is-split-over-2-layout-nets" tabindex="0"><td>open</td><td>SIG is split over 2 layout nets</td></tr>' in step["lvs"]
@@ -794,7 +795,7 @@ def test_report_of_a_run(tmp_path):
     assert sorted(re.findall(r'<g class="(mark[^"]*)">', step["lvs"])) == ["mark mark-open mark-SIG-is-split-over-2-layout-nets"] * 2 + ["mark mark-short mark-A-and-B-are-one-layout-net"]
     # the board: its facts alone (no trace widths, via sizes or spans) and the step's own table, its drawing
     # (the board step's heading "Mechanical analysis"; its HyperLynx connectivity check left to its file)
-    assert [columns(h)[0] for h in heads["mechanical-analysis"]] == ["fact"] and "<td>total thickness</td><td>506.0 µm</td>" in step["mechanical-analysis"] and step["mechanical-analysis"].count('<svg class="layout"') == 3
+    assert [columns(h)[0] for h in heads["mechanical-analysis"]] == ["fact"] and "<td>total thickness</td><td>506.0 µm</td>" in step["mechanical-analysis"] and step["mechanical-analysis"].count('<svg class="layout dense"') == 3
     # a table wider than the column stays in it, whole (its headers break at underscores); a long listing cut, its last row naming its file; a run's raw files are no tables
     assert columns(heads["power"][0]) == ["net", "kind"] + [f"quantity_{k}_per_mm2" for k in range(8)] and "quantity_<wbr>0_<wbr>per_<wbr>mm2" in step["power"]
     assert step["power"].count('<tr class="fail"><td>/3V_1</td>') == 1 and "pin_voltages.csv" in step["power"] and "<td>U1.60</td>" in step["power"] and "<td>U1.61</td>" not in step["power"]
