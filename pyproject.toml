@@ -38,7 +38,7 @@ include = ["layz*"]
 
 [tool.setuptools.package-data]
 # scripts run by other interpreters: ParaView's pvpython
-layz = ["field/paraview/*.py", "web/kicad/colors/*.json"]
+layz = ["field/paraview/*.py", "report/kicad/colors/*.json"]
 
 
 [tool.ty.environment]
