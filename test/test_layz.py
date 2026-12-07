@@ -643,13 +643,13 @@ def test_flow_records_what_its_tools_read(tmp_path, monkeypatch):
     monkeypatch.setattr(targets, "INDEX", tmp_path / "runs.json")
     flow = tmp_path / "design" / "flow.py"
     flow.parent.mkdir()
-    flow.write_text('import json\nfrom pathlib import Path\nfrom layz.flow import target\n\nSTACK = {"name": "s"}\n\n@target\ndef lvs():\n    out = Path("results/lvs")\n    out.mkdir(parents=True)\n    (out / "job.json").write_text(json.dumps({"layout": "/a.gds", "stack": STACK, "schematic": "/a.kicad_sch", "other": 1}))\n\n@target\ndef board():\n    out = Path("results/board")\n    out.mkdir(parents=True)\n    (out / "job.json").write_text(json.dumps({"layout": "/a.gds", "board": str(out.resolve() / "a.hyp")}))\n')
+    flow.write_text('import json\nfrom pathlib import Path\nfrom layz.flow import target\n\nSTACK = {"name": "s"}\n\n@target\ndef lvs():\n    out = Path("results/lvs")\n    out.mkdir(parents=True)\n    (out / "job.json").write_text(json.dumps({"layout": "/a.gds", "stack": STACK, "schematic": "/a.kicad_sch", "other": 1}))\n\n@target\ndef board():\n    out = Path("results/board")\n    out.mkdir(parents=True)\n    (out / "job.json").write_text(json.dumps({"layout": "/a.gds", "board": str(out / "a.hyp")}))\n')
     run_in = tmp_path / "elsewhere"
     run_in.mkdir()
     monkeypatch.chdir(run_in)
     assert targets.run(flow) == 0
     run = json.loads((run_in / "results" / "run.json").read_text())
-    assert run["inputs"] == {"layout": "/a.gds", "stack": {"name": "s"}, "schematic": "/a.kicad_sch"} and run["board"] == str(run_in.resolve() / "results" / "board" / "a.hyp")
+    assert run["inputs"] == {"layout": "/a.gds", "stack": {"name": "s"}, "schematic": "/a.kicad_sch"} and run["board"] == str(run_in.resolve() / "results" / "board" / "a.hyp")  # recorded relative, kept absolute
     assert (run_in / "results" / "run.log").exists() and not (flow.parent / "results").exists()
     monkeypatch.chdir(tmp_path / "design")
     assert targets.results_of(targets.load(flow), flow) == (run_in / "results").resolve()

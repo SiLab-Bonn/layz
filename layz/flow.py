@@ -109,12 +109,15 @@ KEPT = ("layout", "schematic", "stack", "board")  # what the run keeps of its to
 
 def _found(folder: Path) -> dict:
     """What the tool of a step recorded in its folder (its job.json) of the files the report
-    shows: its layout, schematic, stack and board."""
+    shows: its layout, schematic, stack and board, a file's path absolute (a tool records an
+    output under results/ as the flow named it, relative to where layz runs: the report may be
+    written from elsewhere)."""
     try:
         given = json.loads((folder / "job.json").read_text())
     except (OSError, ValueError):
         return {}
-    return {k: given[k] for k in KEPT if isinstance(given, dict) and given.get(k) not in (None, "")}
+    kept = {k: given[k] for k in KEPT if isinstance(given, dict) and given.get(k) not in (None, "")}
+    return {k: str(Path(v).resolve()) if isinstance(v, str) else v for k, v in kept.items()}
 
 
 class Skip(Exception):
