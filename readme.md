@@ -7,7 +7,7 @@ that connect them, as one command line tool. Install: [docs/install.md](docs/ins
 layz --run FLOW [--from STEP] [--to STEP]   run a design's flow (FLOW: the path to its flow.py)
                                             into results/ here: its steps in order; --from a later
                                             step resumes the last run there, --to stops after STEP
-layz --report FLOW                          the last run's report, written again
+layz --report FLOW                          open the report the last run wrote (its path, without a display)
 layz --view FLOW [--step STEP]              a step's output in its tool (KLayout, KiCad, ParaView);
                                             without --step, the furthest step the last run completed
 layz --doctor                               the external tools, whether this terminal has a display
