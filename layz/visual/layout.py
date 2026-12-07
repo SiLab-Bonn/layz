@@ -20,6 +20,7 @@ import math
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,14 @@ from .palette import LayerGroup
 
 Ring = list[tuple[float, float]]
 Polygon = list[Ring]  # its hull, then its holes
+
+
+class Edges(Enum):
+    """How a drawing's shapes are edged: an option, both read well up close (owner, 2026-12-06)."""
+
+    AUTO = auto()  # BLACK while its black edges would cover no more than ``MOST_INK`` of it, LAYER past it
+    BLACK = auto()  # every shape edged thin and black
+    LAYER = auto()  # every shape edged in its layer's own colour, as KLayout draws it
 
 
 @dataclass
@@ -311,6 +320,12 @@ def _width(ink: float) -> float:
     return EDGE_WIDTH if ink <= MOST_INK else max(THINNEST, EDGE_WIDTH * math.sqrt(MOST_INK / ink))
 
 
+def _crowded(ink: float, edges: Edges) -> bool:
+    """Whether a drawing is drawn dense, each shape edged in its layer's own colour: as ``edges``
+    says, or, for ``Edges.AUTO``, where its black edges would cover more than ``MOST_INK`` of it (``_ink``)."""
+    return ink > MOST_INK if edges is Edges.AUTO else edges is Edges.LAYER
+
+
 def _w(width: float) -> str:
     """An edge's width as written: to a hundredth (``_n``'s tenth would make 0.25 a 0.2)."""
     return f"{width:.2f}".rstrip("0").rstrip(".")
@@ -570,6 +585,7 @@ def top(
     legend: bool = False,
     heading: str = "",
     fields: Mapping[str, object] | None = None,
+    edges: Edges = Edges.AUTO,
 ) -> str:
     """The layout from above in the page's figure box (640 wide, at most 560 high), framed by its
     shapes alone (no boundary drawn): each layer's shapes in drawing order, each mark's outline with
@@ -582,7 +598,7 @@ def top(
     you show the dimensions on both ends in the 3D view"), the shapes' extent to the nearest µm;
     with ``legend``, its layers' colours in a column right of it, the stack's highest on top
     (``_extras``). With a ``heading`` or ``fields`` (the block's name; the kit and the parameters
-    that made it), a title block over it (``_heading``)."""
+    that made it), a title block over it (``_heading``). ``edges``: how its shapes are edged (``Edges``)."""
     keys = [key for key in geometry.ordered() if key not in hidden and palette.layer(key).visible]
     x0, y0, x1, y1 = geometry.box
     # the shapes' own extent (the boundary's where there are none)
@@ -602,7 +618,7 @@ def top(
         key: [[[at(x, y) for x, y in ring] for ring in polygon] for polygon in geometry.layers[key]] for key in keys
     }
     ink = _ink((ring for polygons in placed.values() for polygon in polygons for ring in polygon), height)
-    crowded = ink > MOST_INK
+    crowded = _crowded(ink, edges)
     dense = " dense" if crowded else ""
     groups = [
         (_printed(key, scheme, crowded) if scheme else f'<g class="ly ly-{palette.css_name(key)}">')
@@ -757,6 +773,7 @@ def solid(
     legend: bool = False,
     heading: str = "",
     fields: Mapping[str, object] | None = None,
+    edges: Edges = Edges.AUTO,
 ) -> str:
     """The layout as solids in the page's figure box, seen from ``azimuth`` degrees around it and ``elevation``
     above (orthographic): each layer's shapes extruded between its ``heights`` (in the geometry's
@@ -766,7 +783,8 @@ def solid(
     ``dimensions``, its two near bottom edges dimensioned, the block's length along each to the
     nearest µm (``_dimensions``; owner, 2026-12-04: a length across the screen is no length of the
     layout, and a bar under the box stood too far from it); with ``legend``, its layers right of it
-    (``_extras``); with a ``heading`` or ``fields``, a title block over it (``_heading``)."""
+    (``_extras``); with a ``heading`` or ``fields``, a title block over it (``_heading``). ``edges``: as
+    ``top``'s; a solid's faces are edged in their layer's colour either way."""
     turn, tilt = math.radians(azimuth), math.radians(elevation)
     keys = [key for key in geometry.ordered() if key in heights and palette.layer(key).visible]
     keys.sort(key=lambda key: (heights[key][1], heights[key][0]))
@@ -823,7 +841,7 @@ def solid(
     placed = [[at(p) for p in wall] for _, walls, _ in drawn for _, wall, _ in walls]
     placed += [[at(p) for p in ring] for _, _, tops in drawn for rings in tops for ring in rings]
     ink = _ink(placed, height)
-    crowded, width = ink > MOST_INK, _width(ink)
+    crowded, width = _crowded(ink, edges), _width(ink)
     dense = " dense" if crowded else ""
     thinned = f' style="--w: {_w(width)}"' if width < EDGE_WIDTH else ""
     groups = []
