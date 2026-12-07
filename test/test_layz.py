@@ -178,7 +178,7 @@ def test_pex_and_field_api(tmp_path):
 
 
 def test_drc_and_lvs_api(tmp_path):
-    """The flow API of the checks: drc on the RDL kit, lvs of test/route.gds against a netlist."""
+    """The flow API of the checks: drc with the RDL's deck, lvs of test/route.gds against a netlist."""
     from layz.lvs import analysis as lvs_analysis
     from layz.lvs import run as lvs
 
@@ -191,8 +191,9 @@ def test_drc_and_lvs_api(tmp_path):
         from layz.drc import analysis as drc_analysis
         from layz.drc import run as drc
 
-        done = drc.drc(TESTS / "route.gds", tmp_path / "drc", kit="bonnrdl", suite="geometry", topcell=None, tile=20000.0)
+        done = drc.drc(TESTS / "route.gds", ROOT / "tech" / "bonnrdl" / "pdk.yml", tmp_path / "drc", topcell=None, tile=20000.0)  # every deck of the pdk.yml
         assert (done / "drc.lyrdb").exists() and drc_analysis.violations(done, max_violations=0, out=None)
+        assert drc.deck_names(ROOT / "tech" / "bonnrdl" / "pdk.yml") == ["metal", "via", "enclosure", "density"] and "density" in (done / "job.json").read_text()
 
 
 @needs_kicad
@@ -314,118 +315,175 @@ def test_lvs_finds_open_short_unknown(tmp_path):
 # ------------------------------------------------------------------ HyperLynx (no HyperLynx needed)
 
 
-def test_hyperlynx_overlay(tmp_path, monkeypatch):
-    from layz.hyperlynx import setup
-
-    sdd = tmp_path / "install" / "SDD_HOME"
-    (sdd / "Scripting" / "bin").mkdir(parents=True)
-    (sdd / "Scripting" / "bin" / "pythonHL").write_text("#!/bin/sh\n")
-    (sdd / "hyperlynx").mkdir()
-    for f in ("Bsw.pak", "Bsw.alg", "bswConsole", "hyperlynx.so"):
-        (sdd / "hyperlynx" / f).write_text(f)
-    (sdd / "hyperlynx" / "Bsw.pak").chmod(0o444)
-    monkeypatch.setenv("LAYZ_HYPERLYNX_HOME", str(sdd))
-    monkeypatch.setenv("LAYZ_HYPERLYNX_OVERLAY", str(tmp_path / "ov"))
-    monkeypatch.setenv("MGLS_LICENSE_FILE", "1@server")
-    install, overlay, env = setup.prepare(quiet=True)
-    assert (overlay / "Scripting").is_symlink()
-    hl = overlay / "hyperlynx"
-    assert hl.is_dir() and not hl.is_symlink()
-    assert (hl / "bswConsole").is_symlink() and not (hl / "Bsw.pak").is_symlink()
-    (hl / "Bsw.pak").write_text("written by BoardSim")  # writable copy, install untouched
-    assert (sdd / "hyperlynx" / "Bsw.pak").read_text() == "Bsw.pak"
-    assert env["HYP_HOME"].startswith(str(hl)) and env["MGLS_LICENSE_FILE"] == "1@server"
-    assert setup.prepare(quiet=True)[1] == overlay  # second call reuses it
-
-
-def _hyperlynx_runs(tmp_path):
-    """Small synthetic run folders of each kind, as the runners write them."""
-    import json
-
+def _hyperlynx_gui(tmp_path):
+    """Small files of each kind HyperLynx's GUI saves, in its formats: the board's .bud (a 3 V VRM
+    on V with its return G, a 10 V one on W without a return, a 1 A sink), a DC drop batch (V
+    solved, W failed) with V's report and PowerScope maps, a 4-port S-parameter export of a matched
+    pair, and oscilloscope exports of an eye and a step."""
     import numpy as np
 
-    dc = tmp_path / "dc"
-    dc.mkdir()
-    (dc / "job.json").write_text(json.dumps({"kind": "dc"}))
-    (dc / "vrms.json").write_text(json.dumps([{"voltage": 3.0, "power_net": "/V", "power_pins": ["U1.1"], "ref_net": "/G", "ref_pins": ["U1.2"]}]))
-    (dc / "summary.json").write_text(json.dumps({"nets": ["/V"], "max_current_density": {"value": 1.0, "layer": "F.Cu", "at": [0, 0]}}))
-    (dc / "board").mkdir()
-    # its board: one copper layer, the supply's pour under the loss map's two rows, a pin at each end
-    (dc / "board" / "b.hyp").write_text('{STACKUP\n  (SIGNAL T=0.001 P=0 C=1.724e-08 L="F.Cu" M=COPPER)\n}\n{PADSTACK=0\n  ("F.Cu", 1, 0.01, 0.01, 0)\n}\n{NET="/V"\n  {POLYGON T=POUR L="F.Cu" ID=1 X=0 Y=0.01\n    (LINE X=0 Y=0.01)\n    (LINE X=0.4 Y=0.01)\n    (LINE X=0.4 Y=0.03)\n    (LINE X=0 Y=0.03)\n  }\n  (PIN X=0.0 Y=0.01 R="U1.1" P=0)\n  (PIN X=0.39 Y=0.01 R="U2.1" P=0)\n}\n')
-    (dc / "ports.csv").write_text("pin,net,x,y,type,current_A,voltage_V\nU1.1,/V,0,0,0,-1.0,3.0\nU2.1,/V,0.01,0,1,1.0,2.9\nU1.2,/G,0,0.001,0,1.0,0.0\nU2.2,/G,0.01,0.001,1,-1.0,0.05\n")
-    (dc / "vias.csv").write_text("net,type,layer1,layer2,x1,y1,x2,y2,current_A,drop_V\n/V,0,A,B,0.005,0,0.005,0,1.0,1e-6\n/G,0,A,B,0.005,0.001,0.005,0.001,1.0,1e-6\n")
-    grid = "\n".join(f"Row {r}:," + ",".join("1e-4" if 1 <= r <= 2 else "" for _ in range(10)) for r in range(4))
-    (dc / "Thermal__V.txt").write_text('Net = "/V", 3\nLayerCount = 1\nLayer: 0, "F.Cu", 0, 0.001\nX_offset = 0\nY_offset = 0\nDx = 0.04\nDy = 0.01\nN_x = 10\nN_y = 4\nLayer = 0\n' + grid + "\n")
-    si = tmp_path / "eye"
-    si.mkdir()
+    bud = tmp_path / "b.bud"
+    bud.write_text(
+        "{STACKUP\n(SIGNAL T=1e-05 L=TOP M=Copper RB=1.7e-08)\n(DIELECTRIC T=2e-05 L=D1 ER=4.0 M=FR4)\n(DIELECTRIC T=2e-05 L=D2 ER=2.0 M=FR4)\n(SIGNAL T=1e-05 L=BOT M=Copper RB=1.7e-08)\n}\n"
+        "{PI_VRM\n(VRM ID=1 V=3.0 TYPE=SIMPLE)\n(PHASE VRM=1 R=0 L=2e-09 PWR_NET=V REF_NET=G PWR_PIN1=U1|1 REF_PIN1=U1|2)\n(VRM ID=2 V=10 TYPE=SIMPLE)\n(PHASE VRM=2 PWR_NET=W PWR_PIN1=U1|3)\n}\n"
+        "{PI_SIGNAL_SOURCES\n(DC REF_PIN=U2|1 I=1.0 R=1e6)\n(REF_DATA PIN=U2|1 REF_NET=G)\n}\n"
+        '{PI_PIN_GROUP NAME="g" NET="V"\n(PIN=U2|1)\n}\n'
+    )
+    batch = tmp_path / "BATCH_DCDROP_2026-01-01-00-00-00"
+    batch.mkdir()
+    m = lambda s: f"<message>{s}</message>"
+    (batch / "report.txt").write_text("\n".join(m(s) for s in (
+        "DC Drop Batch Simulation", "Net V", "Voltage Drop Threshold Percentage = 5.000%",
+        "Current Density Threshold = <cdensity format=%.1f show_units=yes>1e+08</cdensity>", "Via Current Threshold = 1000.0mA",
+        "NET V: Max Voltage Drop 4.000% (120.0mV) at pin <link type=LOCATION x=0.004 y=0 elemType=PIN>U2.1</link>. Constraint met (5.000%).",
+        "Max Current Density <cdensity>5e+07</cdensity> at <link>(<coord>0.001</coord>, <coord>0.0002</coord>)</link>, layer TOP. Constraint met (1e+08).",
+        "Max Via Current 500.0mA at <link>(<coord>0.002</coord>, <coord>0</coord>)</link> between layers 1 and 2. Constraint met (1000.0mA).",
+        "", "Net W", "Voltage Drop Threshold Percentage = 0.100%", "Current Density Threshold = 1.5e+07", "Via Current Threshold = 1000.0mA",
+        "Simulation failed due to following reason: VRM U1.3 does not have any reference pins")) + "\n")
+    pin = lambda k, name, x, y, i, v: m(f"  {k} <link type=LOCATION x={x} y={y} elemType=PIN>{name}</link>   {i:.4f}   {v:.4f}")
+    (batch / "DCDrop_V.txt").write_text("\n".join([m("    Pin          Current(A) Voltage(V)"), m("NET V"), pin(1, "U1.1", 0, 0, -1, 3.0), pin(2, "U2.1", 0.004, 0, 1, 2.9), m("NET G"), pin(3, "U1.2", 0, 0.0005, 1, 0.0), pin(4, "U2.2", 0.004, 0.0005, -1, 0.02),
+        m("Voltage source vias (or pads)"), m("NET V"), m("  1    (0, 0)  0.0001     1    -1.0000   3.0000"), m("NET G"), m("  2    (0, 0.0005)  0.0001     1    1.0000   0.0000"),
+        m("Other vias"), m("NET V"), m("  1 (0.002, 0)  0.0001     1 - 2     0.5000     0.10"), m("NET G"), m("  2 (0.002, 0.0005)  0.0001     1 - 2     0.4000     0.05")]) + "\n")
+    # PowerScope's maps: a 4 x 0.4 mm strip of each net on TOP (V's at y 0 to 0.4 mm, G's above it), each two triangles, a value at each corner (normalized)
+    rect = lambda y0: f"(vertices 0 {y0:g} 1  0.004 {y0:g} 0  0.004 {y0 + 0.0004:g} 0  0 {y0 + 0.0004:g} 1)"
+    rep = lambda kind, units, lo, hi, y0: f"(representation {kind} (units {units}) (minValue {lo}) (maxValue {hi}) (comment \"\")\n (zData (prec 4) (row 0 *))\n (polyGeom (normalized True) {rect(y0)} (indices 0 1 2 0 2 3)))\n"
+    (batch / "DCDrop_V.tps").write_text('(scopeData (design "b.hyp")\n'
+        + '(simPlane "TOP"\n' + rep("DCDropVoltage", "mV", 2900, 3000, 0.0) + rep("DCDropDensity", "A", 0, 5e7, 0.0) + ")\n"
+        + '(simPlane "TOP <REF>"\n' + rep("DCDropVoltage", "mV", 0, 20, 0.0005) + rep("DCDropDensity", "A", 0, 4e7, 0.0005) + ")\n)\n")
+    # a matched 1 ns pair: P at A.1 to B.1 (ports 1, 2), N at A.2 to B.2 (ports 3, 4)
+    f = 1e8 * np.arange(1, 101)
+    s4p = tmp_path / "D1_N.s4p"
+    lines = ["! [HL_PORTMAP]", "! PORT 1 (PIN A.1, D_P, S)", "! PORT 2 (PIN B.1, D_P, S)", "! PORT 3 (PIN A.2, D_N, S)", "! PORT 4 (PIN B.2, D_N, S)", "# HZ S RI R 50"]
+    for x in f:
+        thru = np.exp(-2j * np.pi * x * 1e-9)
+        S = np.zeros((4, 4), complex)
+        S[1, 0] = S[0, 1] = S[3, 2] = S[2, 3] = thru
+        lines.append(f"{x:g} " + " ".join(f"{S[i, j].real:.6f} {S[i, j].imag:.6f}" for i in range(4) for j in range(4)))
+    s4p.write_text("\n".join(lines) + "\n")
+    # oscilloscope exports: a 160 Mb/s PRBS of +-0.4 V (one name differential, one a pin's), a step from +0.4 to -0.4 V with 10 % overshoot
     t = np.arange(0, 400e-9, 50e-12)
     bits = np.random.default_rng(1).integers(0, 2, 64)
     v = np.where(bits[(t // 6.25e-9).astype(int) % 64], 0.4, -0.4)
-    (si / "rx.csv").write_text("Time,V\n" + "\n".join(f"{a:.6e},{b:.4f}" for a, b in zip(t, v)))
-    (si / "job.json").write_text(json.dumps({"kind": "si"}))
-    (si / "si.json").write_text(json.dumps({"mode": "eye", "lossy": True, "jitter": {}, "waves": [{"name": "V(U2-1,U2-2)", "file": "rx.csv"}]}))
-    xt = tmp_path / "crosstalk"  # the same pair held low while a neighbour switches
-    xt.mkdir()
-    (xt / "agg.csv").write_text("Time,V\n" + "\n".join(f"{a:.6e},{b:.4f}" for a, b in zip(t, 3.3 * bits[(t // 6.25e-9).astype(int) % 64])))
-    (xt / "rx.csv").write_text("Time,V\n" + "\n".join(f"{a:.6e},{b:.5f}" for a, b in zip(t, 0.01 * np.sin(2 * np.pi * 80e6 * t))))
-    (xt / "si.json").write_text(json.dumps({"mode": "standard", "lossy": True, "jitter": {}, "driver_states": {"U1.1": "low"}, "aggressors": [{"driver": "U3.1", "receivers": ["U4.1"]}], "waves": [{"name": "V(U3-1)", "file": "agg.csv"}, {"name": "V(U2-1,U2-2)", "file": "rx.csv"}]}))
-    sp = tmp_path / "sp"
-    sp.mkdir()
-    (sp / "job.json").write_text(json.dumps({"kind": "sparam"}))
-    (sp / "sparam.json").write_text(json.dumps({"pins": ["A", "B"], "lossy": True, "file": "sparams.s2p"}))
-    (sp / "sparams.s2p").write_text("# HZ S RI R 50\n1e6 0.1 0 0.9 0 0.9 0 0.1 0\n1e9 0.3 0 0.7 0 0.7 0 0.3 0\n")
-    return dc, si, sp
+    scope = lambda path, t, cols: path.write_text(".HEADER\n..NAMES\nTime," + ",".join(cols) + "\n.DATA\n" + "\n".join(f"{a:.6e}," + ",".join(f"{c[k]:.5f}" for c in cols.values()) for k, a in enumerate(t)) + "\n")
+    eye = tmp_path / "eye.csv"
+    scope(eye, t, {"V V [B.1 (at pin) / B.2 (at pin)]": v, "V V [B.1 (at pin)]": v / 2})
+    ts = np.arange(0, 10e-9, 1e-12)
+    edge = np.clip((ts - 1e-9) / 100e-12, 0, 1)
+    ring = np.where(ts > 1.1e-9, 0.1 * np.exp(-(ts - 1.1e-9) / 0.3e-9) * np.cos(2 * np.pi * (ts - 1.1e-9) / 0.4e-9), 0.0)
+    step = tmp_path / "step.csv"
+    scope(step, ts, {"V V [B.1 (at pin) / B.2 (at pin)]": 0.4 - 0.8 * (edge + ring)})
+    return {"bud": bud, "batch": batch, "s4p": s4p, "eye": eye, "step": step}
 
 
-def test_hyperlynx_touchstone_and_plots(tmp_path):
-    """Every HyperLynx figure from the synthetic runs: each a spec (.json) with its page's drawing
-    (.svg) and its print's (.pdf), under the stems the flows and the report know."""
+def test_hyperlynx_files(tmp_path):
+    """The readers of HyperLynx's files: the .bud's VRMs, sinks and stackup, a DC batch's nets
+    (one failed), a net's report and PowerScope's maps, a Touchstone export's ports, an
+    oscilloscope export's waveforms; a step without its files skipped."""
     import numpy as np
 
+    from layz.flow import Skip
+    from layz.hyperlynx import files
+
+    gui = _hyperlynx_gui(tmp_path)
+    b = files.bud(gui["bud"])
+    assert [(v["net"], v["voltage"], v["ref_net"], v["pins"], v["ref_pins"]) for v in b["vrms"]] == [("V", 3.0, "G", ["U1.1"], ["U1.2"]), ("W", 10.0, "", ["U1.3"], [])]
+    assert b["sinks"] == [{"pin": "U2.1", "current": 1.0, "R": 1e6, "ref_net": "G", "net": "V"}] and files.er(gui["bud"]) == pytest.approx(3.0)
+    v, w = files.batch(gui["batch"])
+    assert (v["net"], v["failed"], v["max_drop"], v["max_density"], v["max_via"]) == ("V", None, 0.05, 1e8, 1.0)
+    assert (v["drop"], v["drop_pin"], v["density_layer"], v["via"], v["via_layers"]) == (pytest.approx(0.12), "U2.1", "TOP", pytest.approx(0.5), (1, 2))
+    assert w["failed"] == "VRM U1.3 does not have any reference pins"
+    rep = files.dc_report(v["txt"])
+    assert rep["nets"] == ["V", "G"] and [(p["pin"], p["voltage"], p["x"]) for p in rep["pins"]] == [("U1.1", 3.0, 0.0), ("U2.1", 2.9, 0.004), ("U1.2", 0.0, 0.0), ("U2.2", 0.02, 0.004)]
+    assert [(p["kind"], p["net"], p["voltage"]) for p in rep["ports"]] == [("source", "V", 3.0), ("source", "G", 0.0)] and [(x["net"], x["layers"], x["current"]) for x in rep["vias"]] == [("V", (1, 2), 0.5), ("G", (1, 2), 0.4)]
+    maps = files.tps(v["tps"])
+    assert maps["design"] == "b.hyp" and list(maps["planes"]) == ["TOP", "TOP <REF>"] and maps["planes"]["TOP <REF>"]["ref"]
+    drop = maps["planes"]["TOP"]["maps"]["DCDropVoltage"]
+    assert drop["units"] == "mV" and drop["value"].tolist() == [3000, 2900, 2900, 3000] and drop["triangles"].shape == (2, 3)
+    assert files.at(drop["xy"], drop["value"], drop["triangles"], 0.002, 0.0002) == pytest.approx(2950) and np.isnan(files.at(drop["xy"], drop["value"], drop["triangles"], 0.002, 0.001))
+    grid = files.raster(drop["xy"], drop["value"], drop["triangles"], (0, 0.004, 0, 0.0008), (2, 4))
+    assert np.isnan(grid[1]).all() and grid[0].tolist() == pytest.approx([2987.5, 2962.5, 2937.5, 2912.5])  # each cell its centre's value
+    f, S, ports, z0 = files.touchstone(gui["s4p"])
+    assert len(f) == 100 and z0 == 50 and [p["pin"] for p in ports] == ["A.1", "B.1", "A.2", "B.2"] and files.pair_order(ports) == [0, 2, 1, 3] and abs(S[0, 1, 0]) == pytest.approx(1)
+    t, waves = files.scope(gui["eye"])
+    assert list(waves) == ["B.1 / B.2", "B.1"] and len(t) == 8000
+    assert files.need(gui["bud"], "the setup") == gui["bud"] and files.newest(tmp_path / "BATCH_DCDROP_*") == gui["batch"]
+    with pytest.raises(Skip, match="run it in HyperLynx"):
+        files.newest(tmp_path / "BATCH_SI_*")
+    with pytest.raises(Skip):
+        files.need(tmp_path / "missing.s4p", "D1's S-parameters")
+
+
+def test_hyperlynx_analysis(tmp_path):
+    """The checks of HyperLynx's results: a DC batch per net against its own limits (a failed net
+    fails), its worst pins and vias, the eyes and steps of an oscilloscope export, a pair's
+    mixed-mode loss and its TDR."""
+    from layz.hyperlynx import analysis
+
+    gui = _hyperlynx_gui(tmp_path)
+    assert [(r["net"], r["vrm_V"], r["return"], r["return_pins"], r["sinks"], r["current_A"]) for r in analysis.dc_setup(gui["bud"], out=tmp_path / "setup.csv")] == [("V", 3.0, "G", 1, 1, 1.0), ("W", 10.0, None, 0, 0, 0)]
+    v, w = analysis.dc_table(gui["batch"], out=tmp_path / "dc.csv")
+    assert (v["drop_mV"], v["drop_pct"], v["at_pin"], v["return_rise_mV"], v["J_A_mm2"], v["via_A"], v["pass"]) == (120.0, 4.0, "U2.1", 20.0, 50.0, 0.5, True)
+    assert w["pass"] is False and w["note"] == "simulation failed: VRM U1.3 does not have any reference pins" and (tmp_path / "dc.csv").exists()
+    first, second = analysis.worst_pins(gui["batch"], count=2, out=None)
+    assert (first["pin"], first["side"], first["off_mV"]) == ("U2.1", "supply", 100.0) and (second["pin"], second["side"], second["off_mV"]) == ("U2.2", "return", 20.0)
+    (via,) = analysis.worst_vias(gui["batch"], count=1, out=None)
+    assert (via["net"], via["layers"], via["current_A"], via["pass"]) == ("V", "TOP - 2", 0.5, True)  # a layer the maps have no plane of: its number
+    (eye,) = analysis.eyes(gui["eye"], min_height=0.2, min_width_ui=0.7, out=tmp_path / "eyes.csv")
+    assert eye["wave"] == "B.1 / B.2" and eye["height_mV"] > 700 and eye["width_UI"] > 0.9 and eye["pass"]
+    (step,) = analysis.steps(gui["step"], out=None)
+    assert (step["start_V"], step["end_V"], step["edge"]) == (0.4, pytest.approx(-0.4, abs=1e-3), "falling") and step["delay_ns"] == pytest.approx(1.05, abs=0.01)
+    assert step["t10_90_ps"] == pytest.approx(80, abs=2) and step["overshoot_pct"] == pytest.approx(10, abs=1) and step["ringback_pct"] > 0 and 0 < step["settling_ns"] < 2
+    (sp,) = analysis.sparams([gui["s4p"]], at_hz=1e9, min_sdd21_db=-3, max_sdd11_db=-10, out=None)
+    assert (sp["pair"], sp["ends"], sp["f_MHz"], sp["SDD21_dB"], sp["pass"]) == ("D1_N", "A.1/A.2 to B.1/B.2", 1000.0, pytest.approx(0, abs=1e-3), True)
+    rows = analysis.tdr([gui["s4p"]], gui["bud"], out=None)
+    assert [r["trace"] for r in rows] == ["A.1/A.2 (diff)", "B.1/B.2 (diff)", "A.1", "B.1", "A.2", "B.2"] and rows[0]["Z0_ohm"] == 100 and rows[2]["Z0_ohm"] == 50
+    assert rows[0]["delay_ns"] == pytest.approx(1.0, abs=0.01) and rows[0]["Z_min_ohm"] == pytest.approx(100, abs=2) and rows[2]["Z_max_ohm"] == pytest.approx(50, abs=1)
+
+
+def test_hyperlynx_plots(tmp_path):
+    """Every HyperLynx figure from the GUI's files: each a spec (.json) with its page's drawing
+    (.svg) and its print's (.pdf), under the stems the report knows; a DC map each net's and
+    layer's inside its copper, a step's chart up to where it settles."""
     from layz import figures
     from layz.hyperlynx import plots
     from layz.visual import Figure, Plot
     from layz.visual.palette import Ramp
 
-    dc, si, sp = _hyperlynx_runs(tmp_path)
-    f, S = plots.read_touchstone(sp / "sparams.s2p")
-    assert f.tolist() == [1e6, 1e9] and np.isclose(S[0, 1, 0], 0.9) and np.isclose(S[1, 0, 0], 0.3)
+    gui = _hyperlynx_gui(tmp_path)
     out = tmp_path / "plots"
-    paths = plots.plot_dc(dc, out) + plots.plot_si([si, tmp_path / "crosstalk"], out, at=None, skip_ui=4, centre_window=0.05, edge_levels=(0.2, 0.8), settle=0.1, name="D1") + plots.plot_sparam(sp, out, name="D1") + plots.plot_tdr(sp, out, rise_ps=50.0, er_eff=4.0, name="D1")
-    stems = ["dc_pin_voltage", "dc_via_current__supply", "dc_via_current__return", "dc_loss_map", "dc_current_density", "dc_voltage_drop", "eye__D1", "crosstalk__D1", "waveforms__D1", "sparams__D1", "tdr__D1"]
+    paths = plots.dc(gui["batch"], out) + plots.eyes(gui["eye"], out) + plots.steps(gui["step"], out) + plots.sparams([gui["s4p"]], out) + plots.tdr([gui["s4p"]], gui["bud"], out)
+    stems = ["dc_voltage_drop", "dc_current_density", "dc_via_current__supply", "dc_via_current__return", "eye", "step", "sparams__D1_N", "tdr__D1_N"]
     assert [p.name for p in paths] == [f"{stem}{suffix}" for stem in stems for suffix in (".json", ".svg", ".pdf")]
-    assert all(p.stat().st_size > 0 for p in paths) and not list(out.glob("*.png")) and not list(out.glob("*.plot.json"))
     spec = {stem: figures.read(out / f"{stem}.json") for stem in stems}
-    assert all(s.name == stem for stem, s in spec.items())
-    pins = spec["dc_pin_voltage"]  # supply over return: each pin where it is, coloured by its voltage (SI units)
-    assert isinstance(pins, Figure) and pins.share_x and [p.points[0].values for p in pins.panels] == [[3.0, 2.9], [0.0, 0.05]] and pins.panels[0].x_label == "x (m)"
-    via = spec["dc_via_current__supply"]  # a side to a plot (a page's selector switches them), on the board's copper, blue to red
-    assert isinstance(via, Plot) and via.board and via.points[0].log and via.points[0].value_label == "Via current (A)" and via.points[0].ramp is Ramp.BLUE_RED
-    assert via.shapes and all(shape.outline for shape in via.shapes) and spec["dc_via_current__return"].shapes == via.shapes  # one picture of the board for both
-    for stem in ("dc_loss_map", "dc_current_density", "dc_voltage_drop"):  # one side, one net, one layer: a map, the board from above
+    for stem in ("dc_voltage_drop", "dc_current_density"):  # a map to each net and layer, inside its copper, the board from above
         m = spec[stem]
-        assert isinstance(m, Plot) and m.equal and m.board and (m.x_label, m.y_label) == ("x (m)", "y (m)") and m.title.endswith(", supply") and m.heatmap is None
-        (h,) = m.maps
-        assert h.keys == ["net /V", "layer F.Cu"] and len(h.z) == 4 and len(h.z[0]) == 10 and h.x[-1] == pytest.approx(0.4 * 25.4e-3) and h.y[-1] == pytest.approx(0.04 * 25.4e-3)
-        # the map inside the copper's outline (the pour with a pad at each end: one ring), every cell under or beside it filled
-        (ring,) = h.outline
-        assert len(ring) >= 4 and min(y for _, y in ring) == pytest.approx(0.005 * 25.4e-3) and max(y for _, y in ring) == pytest.approx(0.03 * 25.4e-3) and max(x for x, _ in ring) == pytest.approx(0.4 * 25.4e-3)
-        assert all(value is not None for row in h.z for value in row)
-    # the drop and the current density blue (low) to red (high) behind a linear/log switch; the loss by decade in the density colours
-    assert all(spec[s].maps[0].ramp is Ramp.BLUE_RED and spec[s].scales and not spec[s].maps[0].log for s in ("dc_current_density", "dc_voltage_drop"))
-    assert spec["dc_loss_map"].maps[0].log and spec["dc_loss_map"].maps[0].ramp is Ramp.BLUE_RED and not spec["dc_loss_map"].scales
-    assert spec["dc_current_density"].maps[0].label == "Current density (A/mm²)" and not spec["dc_current_density"].shapes  # no rings: one frame with the other maps
-    assert spec["dc_current_density"].maps[0].z[0] == spec["dc_current_density"].maps[0].z[1]  # the row under the pour's edge without a value: its neighbour's
-    eye = spec["eye__D1"]  # two-UI windows of the wave as clear traces (Plot.traces), each coloured by how common its path is; the opening outlined and measured
-    tr = eye.traces
-    assert isinstance(eye, Plot) and eye.heatmap is None and tr is not None and tr.label == "Path density" and len(tr.y) > 10 and all(len(row) == len(tr.x) for row in tr.y)
-    assert tr.x[0] == 0 and abs(tr.x[-1] - 12.5e-9) < 1e-15 and all(0.0 <= w <= 1.0 for w in tr.weight) and len(eye.shapes[0].x) == 6 and "mV" in eye.notes[0].text
-    xt = spec["crosstalk__D1"]  # the aggressor over the victim's noise
-    assert [p.y_label for p in xt.panels] == ["Aggressor (V)", "Victim noise (V)"] and list(xt.panels[0].series) == ["aggressor U3.1"] and "20 mV p-p" in xt.panels[1].title
-    assert spec["waveforms__D1"].panels[0].x_label == "Time (s)" and spec["sparams__D1"].x_log and next(iter(spec["sparams__D1"].series)).startswith("S11")
-    tdr = spec["tdr__D1"]  # impedance, reflection, voltage over one time axis, distance along the top
-    assert [p.y_label for p in tdr.panels] == ["Impedance (Ω)", "Reflection coefficient", "TDR voltage (V)"] and tdr.panels[0].x2.label == "Distance (m)" and abs(tdr.panels[0].x2.scale - 2.998e8 / 2 / 2) < 1
-    assert tdr.switched and all(p.x2 is not None and p.x2.label == "Distance (m)" for p in tdr.panels)  # a page shows one at a time, each with its distance
+        assert isinstance(m, Plot) and m.board and [h.keys for h in m.maps] == [["net G", "layer TOP"], ["net V", "layer TOP"]] and all(h.ramp is Ramp.BLUE_RED and h.outline for h in m.maps)
+    ret, sup = spec["dc_voltage_drop"].maps
+    values = lambda h: [x for row in h.z for x in row if x is not None]
+    assert max(values(sup)) == pytest.approx(0.1, rel=0.01) and min(values(sup)) == pytest.approx(0.0, abs=0.002)  # V's drop below the VRM's 3 V
+    assert max(values(ret)) == pytest.approx(0.02, rel=0.01)  # G's rise above its VRM pin's 0 V
+    assert max(values(spec["dc_current_density"].maps[1])) == pytest.approx(50, rel=0.01) and spec["dc_current_density"].maps[0].label == "Current density (A/mm²)"
+    via = spec["dc_via_current__supply"]
+    assert via.board and via.points[0].log and via.points[0].values == [0.5] and via.shapes and all(s.outline for s in via.shapes) and spec["dc_via_current__return"].points[0].values == [0.4]
+    eye = spec["eye"]  # the one differential waveform: its eye, traces coloured by how common their path is, the opening outlined
+    assert isinstance(eye, Plot) and eye.traces is not None and len(eye.shapes[0].x) == 6 and "160.0 Mb/s" in eye.title
+    assert spec["step"].x[-1] < 5e-9 and list(spec["step"].series) == ["B.1 / B.2"]  # up to twice its settling, not the export's 10 ns
+    assert spec["sparams__D1_N"].x_log and list(spec["sparams__D1_N"].series) == ["SDD21, insertion", "SDD11, return", "SDD22, return", "SCD21, diff to common"]
+    tdr = spec["tdr__D1_N"]
+    assert isinstance(tdr, Figure) and tdr.switched and [p.y_label for p in tdr.panels] == ["Impedance (Ω)", "Reflection coefficient", "TDR voltage (V)"] and tdr.panels[0].x2.label == "Distance (m)"
+
+
+def test_unit_interval():
+    """A waveform's bit rate from all its crossings: 320 Mb/s sampled 14 times a bit."""
+    import numpy as np
+
+    from layz.hyperlynx import plots
+
+    ui = 1 / 320e6
+    bits = np.random.default_rng(3).integers(0, 2, 600)
+    t = np.arange(0, 600 * ui, ui / 14.3)
+    v = np.where(bits[np.minimum((t // ui).astype(int), 599)], 0.4, -0.4)
+    assert plots.unit_interval(t, v) == pytest.approx(ui, rel=1e-3)
 
 
 def test_figures_write_and_read(tmp_path):
@@ -492,40 +550,6 @@ def test_field_cross_section_figure(tmp_path):
     assert max(x for s in flat.panels[0].shapes for x in s.x) <= 200.0 + 300.0 / 23  # outlines cut to the window (half a cell past it)
 
 
-def test_hyperlynx_analysis(tmp_path):
-    from layz.hyperlynx import analysis
-
-    dc, si, sp = _hyperlynx_runs(tmp_path)
-    (row,) = analysis.dc_drop(dc, out=tmp_path / "dc.csv")
-    assert abs(row["drop_mV"] - 100) < 1e-6 and abs(row["return_rise_mV"] - 50) < 1e-6
-    assert "pass" not in row and row["current_A"] >= 0 and (tmp_path / "dc.csv").exists()
-    # the copper's loss: the supply's sink 1 A at 100 mV below the VRM, the return's 1 A at 50 mV
-    supply, ret, total = analysis.dc_loss(dc, out=tmp_path / "loss.csv")
-    assert (supply["net"], ret["net"], total["net"]) == ("/V", "/G", "total") and ret["kind"] == "return"
-    assert supply["loss_mW"] == pytest.approx(100) and ret["loss_mW"] == pytest.approx(50) and total["loss_mW"] == pytest.approx(150)
-    assert total["loss_pct"] == pytest.approx(5) and supply["loss_pct"] == pytest.approx(100 / 30)
-    (eye,) = analysis.eyes([si], min_height=0.2, min_width_ui=0.7, at=None, skip_ui=4, centre_window=0.05, edge_levels=(0.2, 0.8), out=tmp_path / "eyes.csv")
-    assert eye["height_mV"] > 700 and eye["width_ui"] > 0.9 and eye["pass"]
-    assert 0 < eye["rise_ps"] <= 50 and 0 < eye["fall_ps"] <= 50  # one 50 ps sample per edge
-    assert analysis.crosstalk([si], max_noise=0.1, at=None, settle=0.1, out=None)[0]["pass"] is False  # an eye is no quiet line
-    assert analysis.sparams([sp], at_hz=1e9, min_sdd21_db=-3, max_sdd11_db=-10, out=None) == []  # a 2-port: no mixed mode
-
-
-def test_current_density(tmp_path):
-    """J = sqrt(P / (rho t A)) from the loss export: 1e-4 W in a 1.016 x 0.254 mm cell of 25.4 um copper."""
-    import numpy as np
-
-    from layz.hyperlynx import analysis, plots
-
-    dc, _, _ = _hyperlynx_runs(tmp_path)
-    J, rho, _ = plots.current_density(dc)["F.Cu"]
-    expect = (1e-4 / (1.724e-8 * 25.4e-6 * 1.016e-3 * 0.254e-3)) ** 0.5
-    assert rho == 1.724e-8 and abs(np.nanmax(J) / expect - 1) < 1e-9 and np.isnan(J[0, 0])
-    (row,) = analysis.current_density([dc], max_density=1e7, out=None)  # J is 3e7
-    assert row["side"] == dc.name and row["layer"] == "F.Cu" and row["pass"] is False and row["over_limit_pct"] == 100
-    assert abs(row["max_drop_mV_per_mm"] - rho * expect) < 1e-9
-
-
 def test_copper_and_connectivity(tmp_path):
     """A pour with a void, a trace, two pins on the copper and one 2.4 mm from the trace end; EmptyNet copper."""
     from layz.hyperlynx import analysis, copper
@@ -567,7 +591,7 @@ def test_flow_targets(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(targets, "INDEX", tmp_path / "runs.json")
 
     flow = tmp_path / "flow.py"
-    flow.write_text('from layz.flow import target\nDONE = []\n\n@target\ndef first():\n    """One."""\n    DONE.append("first")\n\n@target\ndef second():\n    """Two, after first."""\n    if "first" not in DONE:\n        first()\n    (DONE.append("second"), open(__file__ + ".out", "w").write(" ".join(DONE)))\n\n@target\ndef third():\n    """Fails."""\n    raise SystemExit("broken")\n\n@target\ndef fourth():\n    """After the failure."""\n    open(__file__ + ".4", "w").write("ran")\n')
+    flow.write_text('from layz.flow import target\nDONE = []\n\n@target\ndef first():\n    """One."""\n    DONE.append("first")\n\n@target\ndef second():\n    """Two, after first."""\n    if "first" not in DONE:\n        first()\n    (DONE.append("second"), open("flow.py.out", "w").write(" ".join(DONE)))\n\n@target\ndef third():\n    """Fails."""\n    raise SystemExit("broken")\n\n@target\ndef fourth():\n    """After the failure."""\n    open("flow.py.4", "w").write("ran")\n')
     assert targets.run(flow) == 1  # every target in order, stopping at the failing third
     assert (tmp_path / "flow.py.out").read_text() == "first second" and not (tmp_path / "flow.py.4").exists()
     assert "first, second, third, fourth" in capsys.readouterr().out
@@ -582,8 +606,8 @@ def test_flow_targets(tmp_path, capsys, monkeypatch):
     run = json.loads((tmp_path / "results" / "run.json").read_text())
     assert [t["status"] for t in run["targets"]] == ["ok", "ok", "failed", "pending"] and run["targets"][2]["error"] == "broken"
     page = (tmp_path / "results" / "report.html").read_text()  # the run's report, written at its end
-    assert '<a href="#first">First</a>' in page and all(f"<tr><td>{name}</td>" in page for name in ("Second", "Third", "Fourth")) and '<td class="fail">failed</td><td>broken</td>' in page and '<td class="held">not run</td>' in page
-    assert re.findall(r'<h2 id="([^"]+)">', page) == ["first"]  # the first step's inputs; a step that wrote no table and no figure has no section
+    assert '<a href="#inputs">Inputs</a>' in page and all(f"<tr><td>{name}</td>" in page for name in ("First", "Second", "Third", "Fourth")) and '<td class="fail">failed</td><td>broken</td>' in page and '<td class="held">not run</td>' in page
+    assert re.findall(r'<h2 id="([^"]+)">', page) == ["inputs"]  # the run's inputs; a step that wrote no table and no figure has no section
     assert (tmp_path / "results" / "report.md").read_text().startswith(f"# {tmp_path.name}\n")
     with pytest.raises(TypeError):
         targets.target(lambda x: None)
@@ -608,25 +632,42 @@ def test_flows_call_existing_api(flow):
     assert not missing
 
 
-def test_flow_returns(tmp_path, monkeypatch):
-    """setup returns where the run goes and its inputs, the board step the board: run.json has them,
-    and --report finds the folder again from anywhere."""
+def test_flow_records_what_its_tools_read(tmp_path, monkeypatch):
+    """The run goes into results/ where layz runs (wherever the flow lies), and keeps what its
+    tools recorded in their job.json (layout, schematic, stack, board) for the report; --report
+    finds the folder again from anywhere."""
     import json
 
     from layz import flow as targets
 
     monkeypatch.setattr(targets, "INDEX", tmp_path / "runs.json")
-    out = tmp_path / "elsewhere"
     flow = tmp_path / "design" / "flow.py"
     flow.parent.mkdir()
-    flow.write_text(f'from pathlib import Path\nfrom layz.flow import target\n\n@target\ndef setup():\n    return {{"results": Path({str(out)!r}), "layout": "a.gds", "stack": "bonnrdl", "schematic": "a.kicad_sch"}}\n\n@target\ndef board():\n    return {{"board": Path({str(out)!r}) / "board" / "a.hyp"}}\n')
-    monkeypatch.chdir(tmp_path)
+    flow.write_text('import json\nfrom pathlib import Path\nfrom layz.flow import target\n\nSTACK = {"name": "s"}\n\n@target\ndef lvs():\n    out = Path("results/lvs")\n    out.mkdir(parents=True)\n    (out / "job.json").write_text(json.dumps({"layout": "/a.gds", "stack": STACK, "schematic": "/a.kicad_sch", "other": 1}))\n\n@target\ndef board():\n    out = Path("results/board")\n    out.mkdir(parents=True)\n    (out / "job.json").write_text(json.dumps({"layout": "/a.gds", "board": str(out.resolve() / "a.hyp")}))\n')
+    run_in = tmp_path / "elsewhere"
+    run_in.mkdir()
+    monkeypatch.chdir(run_in)
     assert targets.run(flow) == 0
-    run = json.loads((out / "run.json").read_text())
-    assert run["inputs"] == {"layout": "a.gds", "stack": "bonnrdl", "schematic": "a.kicad_sch"} and run["board"].endswith("board/a.hyp")
-    assert (out / "run.log").exists() and not (tmp_path / "results").exists()
+    run = json.loads((run_in / "results" / "run.json").read_text())
+    assert run["inputs"] == {"layout": "/a.gds", "stack": {"name": "s"}, "schematic": "/a.kicad_sch"} and run["board"] == str(run_in.resolve() / "results" / "board" / "a.hyp")
+    assert (run_in / "results" / "run.log").exists() and not (flow.parent / "results").exists()
     monkeypatch.chdir(tmp_path / "design")
-    assert targets.results_of(targets.load(flow), flow) == out.resolve()
+    assert targets.results_of(targets.load(flow), flow) == (run_in / "results").resolve()
+
+
+def test_flow_paths_are_absolute_or_results(tmp_path):
+    """A flow's paths: a file it reads absolute, what it writes under results/; a path beside the
+    flow file (relative, or from __file__) is refused, so a copy reads the same files."""
+    from layz import flow as targets
+
+    good = tmp_path / "good.py"
+    good.write_text('from pathlib import Path\nfrom layz.flow import target\n\n@target\ndef a():\n    layout = Path("/data/a.gds")\n    out = Path("results/a")\n')
+    assert list(targets.load(good)) == ["a"]
+    for body in ('layout = Path("a.gds")', 'out = Path("output/a")', "here = Path(__file__).parent"):
+        bad = tmp_path / "bad.py"
+        bad.write_text(f"from pathlib import Path\nfrom layz.flow import target\n\n@target\ndef a():\n    {body}\n")
+        with pytest.raises(SystemExit, match="line 6"):
+            targets.load(bad)
 
 
 def test_flow_skip(tmp_path, monkeypatch):
@@ -640,24 +681,20 @@ def test_flow_skip(tmp_path, monkeypatch):
 
 def test_tdr(tmp_path):
     """A matched 1 ns line reads 50 ohm and its delay; a short at the port reads rho -1."""
-    import json
-
     import numpy as np
 
     from layz.hyperlynx import plots
 
     f = np.linspace(1e6, 5e9, 5000)
     for name, s11 in (("line", np.zeros_like(f)), ("short", -np.ones_like(f)), ("mismatch", np.full_like(f, 0.2))):
-        run = tmp_path / name
-        run.mkdir()
+        export = tmp_path / f"{name}.s2p"
         s21 = np.exp(-2j * np.pi * f * 1e-9)
-        with open(run / "sparams.s2p", "w") as fh:
+        with open(export, "w") as fh:
             fh.write("# HZ S RI R 50\n")
             for k, x in enumerate(f):  # 2-port order: S11 S21 S12 S22
                 fh.write(f"{x} {s11[k]} 0 {s21[k].real} {s21[k].imag} {s21[k].real} {s21[k].imag} {s11[k]} 0\n")
-        (run / "sparam.json").write_text(json.dumps({"pins": ["A", "B"], "file": "sparams.s2p", "reference_impedance": 50.0}))
-        r = plots.tdr(run, rise_ps=50.0, er_eff=4.0)
-        tr = r["traces"]["A"]
+        r = plots.tdr_of(export, 4.0, rise_ps=50.0)
+        tr = r["traces"]["port 1"]  # no port names: numbered
         assert abs(r["delay_s"] - 1e-9) < 1e-11
         late = tr["t"] > 0.2e-9
         if name == "line":
@@ -667,24 +704,6 @@ def test_tdr(tmp_path):
         else:  # once the edge has settled
             assert np.allclose(tr["rho"][tr["t"] > 0.5e-9], -0.999, atol=0.01)
         assert abs(tr["d"][-1] / tr["t"][-1] - 2.998e8 / 2 / 2) < 1e3  # v/2 at er 4
-
-
-def test_pair_waves(tmp_path):
-    """P - N of two single-ended waveforms becomes the run's differential waveform."""
-    import json
-
-    import numpy as np
-
-    from layz.hyperlynx import plots
-
-    t = np.linspace(0, 1e-9, 11)
-    (tmp_path / "p.csv").write_text("".join(f"{a},{b}\n" for a, b in zip(t, 1 + t * 1e9)))
-    (tmp_path / "n.csv").write_text("".join(f"{a},{b}\n" for a, b in zip(t, 1 - t * 1e9)))
-    (tmp_path / "si.json").write_text(json.dumps({"waves": [{"name": "V(A_1-Vin_x)", "file": "p.csv"}, {"name": "V(A_2-Vin_x)", "file": "n.csv"}, {"name": "V(X,Y)", "file": "p.csv"}]}))
-    (made,) = plots.pair_waves(tmp_path, {"V(A-1,A-2)": ("V(A_1-Vin_x)", "V(A_2-Vin_x)")})
-    assert plots._diff_waves(tmp_path) == [made]  # the made pair, not HyperLynx's V(X,Y)
-    _, v = plots.wave(tmp_path / made["file"])
-    assert np.allclose(v, 2 * t * 1e9)
 
 
 # ------------------------------------------------------------------ the report (layz.report)
@@ -729,7 +748,7 @@ def _run_folder(tmp_path):
     target = lambda name, status, seconds, error=None: {"name": name, "doc": f"The {name} step.", "status": status, "seconds": seconds, "error": error, "log": [0, 0]}
     long_error = "no waveform to pair: " + ", ".join(f"V(U{k}-1)" for k in range(40))
     run = {"flow": str(tmp_path / "designs" / "demo" / "flow.py"), "started": "2026-01-02 03:04:05", "inputs": {"layout": str(TESTS / "route.gds"), "stack": ROUTE, "schematic": str(net)}, "board": str(hyp)}
-    run["targets"] = [target("setup", "ok", 0.01), target("drc", "errors", 1.5), target("lvs", "errors", 0.5), target("board", "warnings", 12.0), target("power", "errors", 123.4), target("si", "failed", 3.0, long_error), target("later", "pending", None)]
+    run["targets"] = [target("drc", "errors", 1.5), target("lvs", "errors", 0.5), target("board", "warnings", 12.0), target("power", "errors", 123.4), target("si", "failed", 3.0, long_error), target("later", "pending", None)]
     (folder / "run.json").write_text(json.dumps(run))
     return folder
 
@@ -749,17 +768,17 @@ def test_report_of_a_run(tmp_path):
     # the summary: each step by its title, its status, result and time; a step that did not run has no section to link
     for row in ('<a href="#drc">DRC</a></td><td class="fail">errors</td><td>3 violations in 2 of 3 rules</td><td class="n">1.5 s</td>', '<a href="#lvs">LVS</a></td><td class="fail">errors</td><td>1 open, 1 short</td>', '<a href="#power">Power</a></td><td class="fail">errors</td><td>1 of 3 checks fail</td><td class="n">123 s</td>', '<a href="#si">SI</a></td><td class="fail">failed</td><td>no waveform to pair:', '<tr><td>Later</td><td class="held">not run</td>'):
         assert row in page, row
-    # power's kinds of results a section each, in KINDS' order (pin voltages, TDR, eye: their own tables beside their own figures)
-    assert re.findall(r'<h([23]) id="([^"]+)">', page) == [("2", "setup"), ("2", "drc"), ("2", "lvs"), ("2", "mechanical-analysis"), ("2", "power"), ("3", "power-pin-voltages"), ("3", "power-tdr"), ("3", "power-eye"), ("2", "si")]
-    step = {name: page.split(f'<h2 id="{name}">')[1].split("<h2 id=")[0] for name in ("setup", "drc", "lvs", "mechanical-analysis", "power", "si")}
+    # the inputs a section of their own; power's kinds of results a section each, in KINDS' order (eye, TDR: their own tables, then their own figures)
+    assert re.findall(r'<h([23]) id="([^"]+)">', page) == [("2", "inputs"), ("2", "drc"), ("2", "lvs"), ("2", "mechanical-analysis"), ("2", "power"), ("3", "power-eye"), ("3", "power-tdr"), ("2", "si")]
+    step = {name: page.split(f'<h2 id="{name}">')[1].split("<h2 id=")[0] for name in ("inputs", "drc", "lvs", "mechanical-analysis", "power", "si")}
     heads = {name: re.findall(r"<thead><tr>(.*?)</tr></thead>", text) for name, text in step.items()}
     columns = lambda head: [c.replace("<wbr>", "") for c in re.findall(r"<th[^>]*>(.*?)</th>", head)]
-    # setup: the inputs (the run's own files named from its folder) and the layout's pins, the stack with the legend's names, the netlist
-    assert [columns(h) for h in heads["setup"]] == [["input", "file"], ["layer", "type", "thickness_um", "er", "material", "drawn"], ["net", "pins"]]
-    assert "<td>setup/route.net</td>" in step["setup"] and "board/route.hyp" not in step["setup"].split("<table>")[1] and "<td>F.Cu</td><td>metal</td>" in step["setup"] and "<td>Metal 4</td>" in step["setup"] and "<td>U1.1 U2.1</td>" in step["setup"]
-    assert re.search(r"<td>pins</td><td>\d+ in the layout, on \d+ nets</td>", step["setup"])
+    # the inputs (the run's own files named from its folder) and the layout's pins, the stack with the legend's names, the netlist
+    assert [columns(h) for h in heads["inputs"]] == [["input", "file"], ["layer", "type", "thickness_um", "er", "material", "drawn"], ["net", "pins"]]
+    assert "<td>setup/route.net</td>" in step["inputs"] and "board/route.hyp" not in step["inputs"].split("<table>")[1] and "<td>F.Cu</td><td>metal</td>" in step["inputs"] and "<td>Metal 4</td>" in step["inputs"] and "<td>U1.1 U2.1</td>" in step["inputs"]
+    assert re.search(r"<td>pins</td><td>\d+ in the layout, on \d+ nets</td>", step["inputs"])
     # the layout: from above and as solids behind a switch, under its layers' legend and its own pin-labels box; its layers' colours in the page
-    assert 'class="layers layout"' in step["setup"] and step["setup"].count('type="radio"') == 3 and step["setup"].count('<svg class="layout"') == 3 and 'class="solid ly ly-M4"' in step["setup"]
+    assert 'class="layers layout"' in step["inputs"] and step["inputs"].count('type="radio"') == 3 and step["inputs"].count('<svg class="layout"') == 3 and 'class="solid ly ly-M4"' in step["inputs"]
     assert all(f".ly-{key} " in page and f"--{key}-f:" in page for key in ("M3", "M4", "V3"))
     # the checks keep their columns but the verdict (a row's colour says it: failed red, kept green); rules.csv (inside violations.csv) is not shown again
     assert [columns(h) for h in heads["drc"]] == [["rule", "violations"]] and [columns(h) for h in heads["lvs"]] == [["check", "count"], ["kind", "what"]]
@@ -779,7 +798,7 @@ def test_report_of_a_run(tmp_path):
     # a table wider than the column stays in it, whole (its headers break at underscores); a long listing cut, its last row naming its file; a run's raw files are no tables
     assert columns(heads["power"][0]) == ["net", "kind"] + [f"quantity_{k}_per_mm2" for k in range(8)] and "quantity_<wbr>0_<wbr>per_<wbr>mm2" in step["power"]
     assert step["power"].count('<tr class="fail"><td>/3V_1</td>') == 1 and "pin_voltages.csv" in step["power"] and "<td>U1.60</td>" in step["power"] and "<td>U1.61</td>" not in step["power"]
-    # its figures a section per kind, in KINDS' order: TDR, then the eyes behind a selector of their nets in their natural order
+    # its figures a section per kind, in KINDS' order: the eyes behind a selector of their nets in their natural order, then TDR
     tdr, eye = (page.split(f'<h3 id="power-{kind}">')[1].split("<h3")[0] for kind in ("tdr", "eye"))
     assert re.findall(r'aria-label="([^"]*) of the demo"', tdr) == ["tdr__D1"] and re.findall(r'aria-label="([^"]*) of the demo"', eye) == ["eye__D1", "eye__D2"]
     assert 'class="pv-0" checked> D1' in eye and 'class="pv-1"> D2' in eye and 'class="kinds"' not in eye
@@ -790,7 +809,7 @@ def test_report_of_a_run(tmp_path):
     assert text.startswith("# demo\n") and "| [DRC](#drc) | errors | 3 violations in 2 of 3 rules | 1.5 s |" in text and "| Later | not run |" in text and "| rule | violations |\n" in text and "| R.space | 2 |\n" in text and "## Later" not in text
     assert "## Power\n" in text and "### Eye\n" in text
     images = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
-    assert images == ["report/layout.svg", "report/drc-findings.svg", "report/lvs-findings.svg", "report/board.svg", "report/power-tdr-tdr__D1.svg", "report/power-eye-eye__D1.svg", "report/power-eye-eye__D2.svg"] and all((folder / image).read_text().startswith("<svg") for image in images)
+    assert images == ["report/layout.svg", "report/drc-findings.svg", "report/lvs-findings.svg", "report/board.svg", "report/power-eye-eye__D1.svg", "report/power-eye-eye__D2.svg", "report/power-tdr-tdr__D1.svg"] and all((folder / image).read_text().startswith("<svg") for image in images)
 
 
 def test_report_titles_its_steps():
@@ -822,63 +841,6 @@ def test_marks_carry_the_keys_their_rows_pick_them_by():
     rows, places = lvs_run.parity_findings(kicad)
     assert rows == [["net_conflict", "Pad 102 [GND] of iVTX1 on F.Cu"], ["missing_footprint", "Missing footprint R9"], ["unconnected", "Zone [GND] on B.Cu; Pad 12 [GND] of J1 on B.Cu"]]
     assert [(m["rule"], m["what"]) for m in places] == [("net_conflict", rows[0][1]), ("unconnected", rows[2][1])] and places[0]["box"] == pytest.approx([549.7, -218.75, 549.8, -218.65])
-
-
-def test_maps_inside_the_copper(tmp_path):
-    """A board's maps a chart, a map to each net and layer: each inside the outline of its net's
-    copper on that layer (holes and all), cut to its cells, a cell under the copper without a value
-    filled from its neighbour, all on one colour scale; a grid finer than a thousand cells drawn a
-    thousand across."""
-    import numpy as np
-    from shapely.geometry import Polygon, box
-
-    from layz.hyperlynx import plots
-    from layz.report import board as boardfile
-    from layz.visual import Plot, axes
-    from layz.visual.palette import Ramp
-
-    run = tmp_path / "supply"
-    (run / "board").mkdir(parents=True)
-    # two copper layers: on the first a 20 x 4 mm pour of /V with a 4 x 2 mm void, on the second a 10 x 1 mm trace; another net's pour beside them
-    inch = lambda mm: f"{mm / 25.4:.6f}"
-    pour = lambda pid, layer, pts: f'  {{POLYGON T=POUR L="{layer}" ID={pid} X={inch(pts[0][0])} Y={inch(pts[0][1])}\n' + "".join(f"    (LINE X={inch(x)} Y={inch(y)})\n" for x, y in pts) + "  }\n"
-    void = lambda pid, pts: f"  {{POLYVOID ID={pid} X={inch(pts[0][0])} Y={inch(pts[0][1])}\n" + "".join(f"    (LINE X={inch(x)} Y={inch(y)})\n" for x, y in pts) + "  }\n"
-    hyp = '{STACKUP\n  (SIGNAL T=0.001 P=0 C=1.724e-08 L="TOP" M=COPPER)\n  (DIELECTRIC T=0.004 C=4 L="D")\n  (SIGNAL T=0.001 P=0 C=1.724e-08 L="BOT" M=COPPER)\n}\n'
-    hyp += '{NET="/V"\n' + pour(1, "TOP", [(0, 0), (20, 0), (20, 4), (0, 4)]) + void(1, [(8, 1), (12, 1), (12, 3), (8, 3)]) + f'  (SEG X1={inch(2)} Y1={inch(2)} X2={inch(12)} Y2={inch(2)} W={inch(1)} L="BOT")\n}}\n'
-    hyp += '{NET="/OTHER"\n' + pour(2, "TOP", [(0, 5), (20, 5), (20, 6), (0, 6)]) + "}\n"
-    (run / "board" / "b.hyp").write_text(hyp)
-    copper = boardfile.net_copper(boardfile.read(run / "board" / "b.hyp"), {"/V"})
-    assert copper["TOP"].area == pytest.approx(20 * 4 - 4 * 2, rel=1e-4) and copper["BOT"].bounds == pytest.approx((1.5, 1.5, 12.5, 2.5), abs=1e-3)  # its own nets' alone; a trace with its round ends
-
-    ext = [-1.0, 21.0, -1.0, 7.0]  # 44 x 16 cells of 0.5 mm
-    x, y = np.meshgrid(-1.0 + (np.arange(44) + 0.5) * 0.5, -1.0 + (np.arange(16) + 0.5) * 0.5)
-    top = np.where((x > 0) & (x < 20) & (y > 0) & (y < 4) & ~((x > 8) & (x < 12) & (y > 1) & (y < 3)), 1.0 + x, np.nan)
-    top[(x > 4) & (x < 5.5) & (y > 1) & (y < 2.5)] = np.nan  # cells under the copper that hold no value
-    bot = np.where((x > 2) & (x < 12) & (y > 1.5) & (y < 2.5), 50.0, np.nan)
-    spec = plots._net_maps("drop", "Drop", "Voltage drop (V)", [("Supply: /V", run, {"/V", "/OTHER"}, {"TOP": top, "BOT": bot}, ext, {"TOP": (19.75, 2.25)})])
-    # one chart: a map to each net and layer holding values, the lowest layer first (none for /OTHER: no value on its copper)
-    assert isinstance(spec, Plot) and spec.equal and spec.x_label == "x (m)" and spec.title == "Drop, supply" and spec.scales
-    assert [h.keys for h in spec.maps] == [["net /V", "layer BOT"], ["net /V", "layer TOP"]] and all(h.ramp is Ramp.BLUE_RED for h in spec.maps)
-    second, first = spec.maps
-    # the outline: the pour's ring and its void's, in metres; the trace's on the other layer
-    assert sorted(len(ring) for ring in first.outline) == [4, 4] and {(round(a * 1e3, 3), round(b * 1e3, 3)) for ring in first.outline for a, b in ring} == {(0, 0), (20, 0), (20, 4), (0, 4), (8, 1), (12, 1), (12, 3), (8, 3)}
-    (trace,) = second.outline
-    assert Polygon(trace).area * 1e6 == pytest.approx(10 * 1 + np.pi * 0.25, rel=0.05) and box(1.5e-3, 1.5e-3, 12.5e-3, 2.5e-3).buffer(1e-5).contains(Polygon(trace))
-    # each map cut to its net's cells: under the copper every cell holds a value (those without: their nearest neighbour's)
-    z = np.array([[np.nan if v is None else v for v in row] for row in first.z])
-    cx, cy = np.meshgrid((np.array(first.x[:-1]) + np.array(first.x[1:])) / 2 * 1e3, (np.array(first.y[:-1]) + np.array(first.y[1:])) / 2 * 1e3)
-    on = (cx > 0) & (cx < 20) & (cy > 0) & (cy < 4) & ~((cx > 8) & (cx < 12) & (cy > 1) & (cy < 3))
-    assert np.isfinite(z[on]).all() and z[(cx > 4) & (cx < 5.5) & (cy > 1) & (cy < 2.5)].min() >= 1.0 + 3.5 and z[(cx > 4) & (cx < 5.5) & (cy > 1) & (cy < 2.5)].max() <= 1.0 + 6.0
-    assert first.y[-1] * 1e3 < 7 and second.x[-1] * 1e3 <= 14 + 1e-9 and second.y[0] * 1e3 > -1  # cut to its net's copper and the cells round it (the grid: -1 to 21 by -1 to 7 mm)
-    one = axes.maps_scale(spec.maps)
-    assert (one.low, one.high) == (pytest.approx(1.25), pytest.approx(50.0))  # one colour scale to the chart's maps
-    assert len(spec.shapes) == 1 and max(spec.shapes[0].x) == pytest.approx(19.75e-3 + 0.012 * 22e-3)  # the ringed place
-    # a copper that does not cover what the map holds: the net's cells as they are, without an outline
-    loose = plots._net_maps("drop", "Drop", "Voltage drop (V)", [("Supply", run, {"/OTHER"}, {"TOP": top}, ext, {})], log=True, scales=False)
-    (h,) = loose.maps
-    assert h.outline == [] and h.log and not loose.scales and np.nanmax(np.array(h.z, dtype=float)) == pytest.approx(np.nanmax(top))
-    grid, wider = plots._pooled(np.arange(3 * 2500, dtype=float).reshape(3, 2500), [0.0, 250.0, 0.0, 3.0])
-    assert grid.shape == (3, 834) and wider == pytest.approx([0.0, 250.2, 0.0, 3.0]) and grid[0, 0] == 2.0 and grid[2, 833] == 3 * 2500 - 1
 
 
 def test_kicad_drawings_and_theme(tmp_path):

@@ -1,7 +1,7 @@
 # Plan: flows as command scripts (Python and Tcl)
 
 Status: a plan for later, not started. Today a flow is a flow.py of `@target` step functions
-(no module-level names; setup returns the results folder and inputs). This plan replaces those
+(each naming its own files, absolute; results/ where layz runs). This plan replaces those
 functions with one flat script of commands.
 
 ## The goal

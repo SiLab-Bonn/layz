@@ -10,7 +10,7 @@ Python's own `venv` and `pip`. It also uses tools that are not on PyPI:
 | gdscheck | `drc` | `install/gdscheck.sh` |
 | ParaView (optional) | looking at field results in 3-D (layz/field/paraview, with pvpython) | `install/paraview.sh` |
 | KLayout | viewing GDS, DRC and LVS results | [klayout.de/build.html](https://www.klayout.de/build.html) |
-| HyperLynx (optional, licensed) | `hyp` (SI/PI runs) | Siemens |
+| HyperLynx (licensed, run by hand) | DC drop, SI and S-parameters in its GUI; layz reads what it saves | Siemens |
 
 ## Installing
 
@@ -53,7 +53,5 @@ What comes from where (Debian, Ubuntu, AlmaLinux, macOS):
   own Linux build in `~/.local/share/layz` (EPEL has only 5.11).
 - FastCap2 needs GoogleTest; on AlmaLinux that is only in EPEL, so there only FasterCap (layz's
   default solver) is built.
-- HyperLynx: found under `/eda/Siemens`, or set `LAYZ_HYPERLYNX_HOME` to its `SDD_HOME` folder; its
-  license server is SiLab's unless `MGLS_LICENSE_FILE` says otherwise.
 - Your shell's startup file (`~/.bashrc`, `~/.zshrc`) gets one marked `layz` block at its end, putting
   `~/.local/bin` on PATH; `install.sh` rewrites it on every run.

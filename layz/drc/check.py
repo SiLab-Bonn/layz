@@ -1,18 +1,12 @@
-"""The DRC kits and a GDS's top cell, for layz.drc.run.
+"""A GDS's top cell, for layz.drc.run.
 
-Decks are gdscheck PDKs in the repo's tech/<kit>/ (pdk.yml, decks/, suites/), in gdscheck's own
-format; layz.drc.run.drc runs gdscheck with one.
+Decks are gdscheck PDKs, in the repo's tech/<process>/ (pdk.yml, decks/, suites/), in gdscheck's
+own format; layz.drc.run.drc runs gdscheck with every deck of one's pdk.yml.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-
-DRC_DIR = Path(__file__).resolve().parents[2] / "tech"  # tech/<kit>/pdk.yml
-
-
-def kits() -> list[str]:
-    return sorted(p.parent.name for p in DRC_DIR.glob("*/pdk.yml"))
 
 
 def top_cell(gds: Path) -> str:

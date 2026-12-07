@@ -15,7 +15,7 @@ import shutil
 import sys
 
 # (what, checks, required, needed for, how to get it); a check is (kind, name)
-CHECKS = [("KLayout", [("klayout", "")], True, "layz.drc, layz.lvs, viewing GDS", "sudo install/system.sh"), ("KiCad 10", [("kicad", "")], True, "boards: layz.gds2hyp, layz.pex, KiCad's DRC and parity; schematics: layz.lvs", "./install.sh (layz's own KiCad: install/kicad.sh)"), ("FasterCap", [("solver", "fastercap")], True, "layz.pex, layz.field", "./install.sh"), ("gdscheck", [("solver", "gdscheck")], True, "layz.drc.run.drc", "./install.sh"), ("Python modules", [("module", "klayout.db"), ("module", "klayout_pex"), ("module", "shapely"), ("module", "matplotlib")], True, "everything", "./install.sh"), ("HyperLynx", [("hyperlynx", "")], False, "layz.hyperlynx", "licensed; set LAYZ_HYPERLYNX_HOME to its SDD_HOME"), ("FastCap2", [("solver", "fastcap2")], False, 'layz.pex with solver="fastcap2"', "sudo install/system.sh, then ./install.sh"), ("ParaView", [("program", "pvpython")], False, "the scripts in layz/field/paraview", "./install.sh")]
+CHECKS = [("KLayout", [("klayout", "")], True, "layz.drc, layz.lvs, viewing GDS", "sudo install/system.sh"), ("KiCad 10", [("kicad", "")], True, "boards: layz.gds2hyp, layz.pex, KiCad's DRC and parity; schematics: layz.lvs", "./install.sh (layz's own KiCad: install/kicad.sh)"), ("FasterCap", [("solver", "fastercap")], True, "layz.pex, layz.field", "./install.sh"), ("gdscheck", [("solver", "gdscheck")], True, "layz.drc.run.drc", "./install.sh"), ("Python modules", [("module", "klayout.db"), ("module", "klayout_pex"), ("module", "shapely"), ("module", "matplotlib")], True, "everything", "./install.sh"), ("FastCap2", [("solver", "fastcap2")], False, 'layz.pex with solver="fastcap2"', "sudo install/system.sh, then ./install.sh"), ("ParaView", [("program", "pvpython")], False, "the scripts in layz/field/paraview", "./install.sh")]
 
 
 def _short(path: str) -> str:
@@ -55,13 +55,6 @@ def _check(kind: str, name: str) -> tuple[bool, str]:
             return (True, f"{_short(cli)}, pcbnew here (not layz's own KiCad)") if kicad.pcbnew_here() else (False, "no KiCad environment")
         r = subprocess.run([str(py), "-c", "import pcbnew; print(pcbnew.Version())"], capture_output=True, text=True)
         return (r.returncode == 0), (f"{_short(cli)}, pcbnew {r.stdout.strip()} in {_short(str(py.parent.parent))}" if r.returncode == 0 else "pcbnew doesn't import in its environment")
-    if kind == "hyperlynx":
-        from layz.hyperlynx import setup
-
-        try:
-            return True, str(setup.find_install())
-        except SystemExit:
-            return False, "not found"
     path = shutil.which(name)
     return (path is not None), (_short(path) if path else "not on PATH")
 

@@ -13,11 +13,12 @@
     layz --doctor                               the external tools this machine has, whether this
                                                 terminal has a display, then the tests
 
-FLOW is the path to a design's flow.py (designs/ivtx_rdl/flow.py). A flow.py's setup names its
-layout (GDS or KiCad board), stack, schematic and where its results go, and its steps run in order
-(targets): DRC and LVS, the HyperLynx board, capacitance and fields, DC drop, SI and
-S-parameters, each through layz's Python API (layz.drc.run, layz.lvs.run, layz.gds2hyp,
-layz.pex.run, layz.field.run, layz.hyperlynx.run; see layz/flow.py). Examples:
+FLOW is the path to a design's flow.py (designs/ivtx_rdl/flow.py); the run goes into results/ in
+the folder layz runs in. A flow.py's steps run in order (targets), each naming the files it reads
+(absolute paths) and where it writes (results/<step>): DRC and LVS, the HyperLynx board,
+capacitance and fields, and HyperLynx's DC drop, SI and S-parameter results as its GUI saves
+them, each through layz's Python API (layz.drc.run, layz.lvs.run, layz.gds2hyp, layz.pex.run,
+layz.field.run, layz.hyperlynx.analysis and plots; see layz/flow.py). Examples:
 designs/ivtx_rdl/flow.py, designs/ivtx_flex/flow.py.
 """
 

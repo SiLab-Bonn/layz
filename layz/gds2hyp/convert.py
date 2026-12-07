@@ -19,7 +19,7 @@ the same records, in the same order and number format.
     hyp(PCB, OUT, stack=None, refill=True, traces="auto", trace_max_width=0.08)
     hyp(EXPORTED_HYP, OUT, stack=None, refill=False, traces="auto", trace_max_width=0.08)  (pours -> traces only)
 
-Running HyperLynx on the result: a flow's targets (`layz --run`, layz.hyperlynx.run).
+HyperLynx's GUI opens the result; layz.hyperlynx reads what it saves beside it.
 
 Signal routes drawn as polygons (every GDS route, and KiCad zones made from them) become pours,
 which HyperLynx BoardSim cannot model as transmission lines (no length, loss or crosstalk). With
@@ -455,7 +455,7 @@ def restack(text: str, process) -> str:
 
 
 def hyp(source: Path, out: Path, *, stack: dict | None, refill: bool, traces: str, trace_max_width: float) -> Path:
-    """A HyperLynx .hyp at ``out`` from ``source``: a GDS (with its ``stack``: layers, stackup,
+    """A HyperLynx .hyp at ``out`` (and job.json beside it) from ``source``: a GDS (with its ``stack``: layers, stackup,
     net labels; layz.gds2hyp.gds, no KiCad), a .kicad_pcb (with stack=None: the board carries
     its own; KiCad's exporter, in layz's KiCad environment), or a .hyp exported elsewhere (with
     a stack: put on it, layers renamed and STACKUP replaced, ``restack``; stack=None: as it is).
@@ -482,6 +482,10 @@ def hyp(source: Path, out: Path, *, stack: dict | None, refill: bool, traces: st
 
         gds.write_hyp(source, stackfile.load(stack), out)
     traces_pass(out, traces, trace_max_width)
+    import json
+
+    # what it read and made, beside it: the run keeps it for the report (layz.flow)
+    (out.parent / "job.json").write_text(json.dumps({"layout": str(source), "stack": stack, "board": str(out), "refill": refill, "traces": traces, "trace_max_width": trace_max_width}, indent=1))
     print(f"wrote {out}")
     return out
 

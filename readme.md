@@ -4,10 +4,9 @@ Layout tools for SiLab's FR4 PCBs, in-house RDL chips (maskless lithography) and
 that connect them, as one command line tool. Install: [docs/install.md](docs/install.md).
 
 ```
-layz --run FLOW [--from STEP] [--to STEP]   run a design's flow (FLOW: the path to its flow.py):
-                                            its steps in order; --from a later step resumes the
-                                            last run there (setup, the inputs, first), --to stops
-                                            after STEP
+layz --run FLOW [--from STEP] [--to STEP]   run a design's flow (FLOW: the path to its flow.py)
+                                            into results/ here: its steps in order; --from a later
+                                            step resumes the last run there, --to stops after STEP
 layz --report FLOW                          the last run's report, written again
 layz --view FLOW [--step STEP]              a step's output in its tool (KLayout, KiCad, ParaView);
                                             without --step, the furthest step the last run completed
@@ -18,12 +17,12 @@ layz --doctor                               the external tools, whether this ter
 Everything else is layz's Python API, which a design's `flow.py` calls, one module per tool:
 
 ```
-layz.drc         design rules: a GDS with gdscheck and the kit's deck, a board with KiCad's DRC
+layz.drc         design rules: a GDS with gdscheck and every deck of a pdk.yml, a board with KiCad's DRC
 layz.lvs         connectivity vs the KiCad schematic (net and pin labels; KiCad's parity for boards)
 layz.gds2hyp     GDS, .kicad_pcb or .hyp -> HyperLynx .hyp (signal pours as traces)
 layz.pex         3-D capacitance matrix with FasterCap/FastCap2 (GDS + stack, or .kicad_pcb)
 layz.field       electric field and potential of a pex run solved with charges
-layz.hyperlynx   DC drop, SI, crosstalk and S-parameters in HyperLynx
+layz.hyperlynx   HyperLynx's results, as its GUI saves them: DC drop, eyes, steps, S-parameters
 
 utilities:
 layz.gds2pcb     GDS -> KiCad .kicad_pcb (zones, footprints, vias, outline, stackup; nets from the GDS's labels)
@@ -32,7 +31,7 @@ layz.svg         GDS -> SVG preview
 
 ## Pipeline
 
-Each box is a step of a flow (a target calling that module); the inputs are named in its `setup`.
+Each box is a step of a flow (a target calling that module), which names the files it reads.
 
 ```mermaid
 flowchart LR
@@ -46,7 +45,8 @@ flowchart LR
     lvs(["lvs: layz.lvs"])
     pcb(["layz.gds2pcb (utility)"])
     hyp(["board: layz.gds2hyp"])
-    hl(["info, dc, si, sparams: layz.hyperlynx"])
+    gui[["HyperLynx's GUI"]]
+    hl(["power_integrity, sparams, signal_integrity: layz.hyperlynx"])
     pex(["layz.pex"])
     field(["layz.field"])
     svg(["layz.svg (utility)"])
@@ -63,7 +63,8 @@ flowchart LR
     gds & board & sch --> lvs --> lvsdb
     gds --> pcb --> kpcb
     gds & board & exthyp --> hyp --> hypf
-    hypf --> hl --> hlres@{ shape: card, label: "DC drop, eye, crosstalk, S-parameters" }
+    hypf --> gui --> guif@{ shape: card, label: ".bud, DC batch, .s4p, oscilloscope CSV" }
+    guif --> hl --> hlres@{ shape: card, label: "DC drop maps, eyes, steps, S-parameters, TDR" }
     gds & board --> pex --> caps
     caps --> field --> fld
     drcdb & lvsdb --> klayout[["KLayout"]]
@@ -83,12 +84,12 @@ layz/
 │   ├── drc/  lvs/        design rules, connectivity
 │   ├── gds2pcb/          GDS -> KiCad board (a utility)
 │   ├── gds2hyp/          GDS, board or .hyp -> HyperLynx .hyp (traces.py: pours -> traces)
-│   ├── hyperlynx/        HyperLynx (runner/: scripts in HyperLynx's own Python)
+│   ├── hyperlynx/        HyperLynx's results (files.py: readers of what its GUI saves)
 │   ├── pex/  field/      capacitance, fields (field/paraview/: scripts for pvpython)
 │   ├── svg/              GDS -> SVG (a utility)
 │   ├── report/           a run's report (run.py, drawing.py, board.py, layout.py)
 │   └── cli.py, flow.py, doctor.py, stack.py, figures.py, solvers.py
-├── tech/                 DRC decks (bonnrdl/: the Uni Bonn RDL's), driver and receiver models (models/)
+├── tech/                 DRC decks (bonnrdl/: the Uni Bonn RDL's pdk.yml)
 ├── designs/              real designs and their flows (ivtx_rdl: the obelix1 ladder)
 ├── test/                 layz's tests and their small test designs (run by layz --doctor)
 ├── docs/                 install, the stack's format, images
@@ -97,56 +98,61 @@ layz/
                           the steps install.sh runs: layz, fastercap, gdscheck, paraview, kicad
 ```
 
-A DRC kit is given by name (`kit="bonnrdl"`); a stack is written in the flow.py itself, a dict
-its setup returns (no stack files); the format is in [docs/stacks.md](docs/stacks.md).
+A DRC deck is given as its pdk.yml (`tech/bonnrdl/pdk.yml`); a stack is written in the flow.py
+itself, a dict (no stack files); the format is in [docs/stacks.md](docs/stacks.md).
 
 ## Flows
 
 A design's whole flow, from DRC and LVS to SI and power, is the **targets** of its `flow.py`:
-each step a function decorated `@target`, without arguments. The file has no module-level names:
-each target names everything it uses itself (paths, pins, models, limits), even where that
-repeats another, runs a tool through layz's Python API, checks the results against the design's
-limits and plots them into its own output folder. `layz --run` runs them in the file's order and
-stops at the first that fails:
+each step a function decorated `@target`, without arguments. Each names every file it reads and
+writes, one to a variable: a file it reads (a layout, a schematic, a HyperLynx result) is an
+absolute path, what it writes is under `results/<step>`, relative to the folder layz runs in. So a
+copy of a flow.py reads the same files and gives the same results; layz refuses any other
+relative path, and `__file__`. A value two steps share (the stack) is a module-level constant.
+`layz --run` runs the steps in the file's order, into `results/` here, and stops at the first that
+fails; a step whose HyperLynx files are not there yet is skipped:
 
 ```sh
-export MGLS_LICENSE_FILE=27504@nexus.physik.uni-bonn.de   # HyperLynx's license server
-layz --run designs/ivtx_rdl/flow.py                     # every target, in order, from any folder
+cd /users/aulm/ivtx/RDL/V2_tests                           # results/ goes here
+layz --run /users/aulm/layz/designs/ivtx_rdl/flow.py       # every target, in order
+layz --run /users/aulm/layz/designs/ivtx_rdl/flow.py --from power_integrity   # the HyperLynx steps again
 ```
 
-The first target, `setup`, says where the run goes and names the inputs, by returning them: the
-results folder, the layout (a GDS or a KiCad board), its stack, the schematic; the run records
-them (run.json) for the report, and remembers the folder for `--report` and `--view`. A target
-that makes the board HyperLynx simulates returns `{"board": path}`. From
-[designs/ivtx_rdl/flow.py](designs/ivtx_rdl/flow.py):
+From [designs/ivtx_rdl/flow.py](designs/ivtx_rdl/flow.py):
 
 ```python
 from pathlib import Path
 from layz.drc import analysis as drc_analysis
 from layz.drc import run as drc_run
-from layz.flow import inputs, target
-
-
-@target
-def setup():
-    """The inputs, where they are: Andreas' layout and schematic; the RDL's stack."""
-    return {
-        "results": Path(__file__).resolve().parent / "results",  # beside this file, a folder per step
-        "layout": Path("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.gds"),
-        "schematic": Path("/users/aulm/ivtx/RDL/files/obelix1_ivtx_ladder_v2.kicad_sch"),
-        "stack": {"name": "Uni Bonn RDL", "outline": "70/0", "layer": [...], "via": [...]},  # top to bottom, as in docs/stacks.md
-    }
+from layz.flow import target
+from layz.hyperlynx import analysis, plots
+from layz.hyperlynx.files import need, newest
 
 
 @target
 def drc():
-    """The layout against the Uni Bonn RDL's design rules (gdscheck, tech/bonnrdl)."""
-    given = inputs()  # what setup returned: the only place a flow names its files
-    checked = drc_run.drc(given["layout"], given["results"] / "drc", kit="bonnrdl", suite="main", topcell=None, tile=20000.0)
-    drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
+    """The layout against every rule of the Uni Bonn RDL."""
+    layout = Path("/users/aulm/ivtx/RDL/V2_tests/files/obelix1_ivtx_ladder_v2.gds")
+    drc_deck = Path("/users/aulm/layz/tech/bonnrdl/pdk.yml")
+    out = Path("results/drc")
+    drc_run.drc(layout, drc_deck, out, topcell=None, tile=20000.0)
+    drc_analysis.violations(out, max_violations=0, out=out / "violations.csv")
+
+
+@target
+def power_integrity():
+    """DC drop of the supplies and their returns: the newest HyperLynx DC drop batch."""
+    bud = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/obelix1_ivtx_ladder_v2.bud"), "the board's HyperLynx setup")
+    batch = newest(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/BATCH_DCDROP_*"))
+    out = Path("results/power_integrity")
+    analysis.dc_setup(bud, out=out / "dc_setup.csv")
+    analysis.dc_table(batch, out=out / "dc_table.csv")
+    plots.dc(batch, out)
 ```
 
-[designs/ivtx_flex/flow.py](designs/ivtx_flex/flow.py) is the same for a KiCad board.
+[designs/ivtx_flex/flow.py](designs/ivtx_flex/flow.py) is the same for a KiCad board. A tool
+records what it read in its folder's `job.json`; the run keeps the layout, schematic, stack and
+board from there (run.json) for the report.
 
 ## The log and the report
 
@@ -162,8 +168,8 @@ its time, level and the tool that said it (`layz.log`):
 
 INFO in green, WARN in yellow, ERROR in red (NO_COLOR turns the colours off); the level is the
 tool's own where it tags its lines, else read from the words. The run is recorded in
-`results/<design>/`: `run.json` (each target's status, time, error, and the inputs `setup`
-named) and `run.log` (the log).
+`results/`: `run.json` (each target's status, time, error, and the inputs its tools read) and
+`run.log` (the log).
 
 At its end every `layz --run` writes the run's report next to them, in the format FRIDA's flows
 write theirs (`layz.visual.page`), its path the run's last line:
@@ -172,25 +178,29 @@ write theirs (`layz.visual.page`), its path the run's last line:
   fonts, its light or dark scheme). Open it in a browser as it is, from a machine that mounts juno
   over SFTP too (Nautilus: `sftp://juno.physik.uni-bonn.de/...`, then the file in Firefox).
 * `report.md`: the same as Markdown, its figures as SVG files in `report/`.
+* `report/`: every figure on its own, as SVG and PDF (for slides and papers), every table as
+  LaTeX in `report/tables/`; each step's folder holds its own figures too (`.svg`, `.pdf`, and
+  the spec `.json`).
 
-The report starts with a summary of the flow's steps (status, result, time). Then each step is a
-row, its tables at the left and what it made at the right (one column on a narrow page):
+The report starts with a summary of the flow's steps (status, result, time), then the run's
+inputs (the layout, its stack, the schematic). Then each step in one column, about 1536 px wide
+(four fifths of a 1080p display): first its tables, then what it made:
 
-* tables: the CSVs the step wrote (DRC rules, LVS findings, DC drop, eyes, ...); for `setup` the
-  inputs and the stack, for the board step the board's facts, trace widths and via sizes. A row
+* tables: the CSVs the step wrote (DRC rules, LVS findings, DC drop, eyes, ...); for the board
+  step the board's facts. A row
   that failed its check is red (the page shows no `pass` column; the CSV keeps it). A table
   wider than the column comes in parts; a long listing (every pin) stays in its CSV file.
 * figures: the step's plots, those of one kind together (the eyes of every pair, then the TDRs).
-* the layout from above and as solids, behind a switch: a GDS on its stack in `setup`, the board
-  HyperLynx simulates in the board step. Copper counts from the bottom, Metal 1 to n (the stack
+* the layout from above and as solids, behind a switch: a GDS on its stack in the inputs, the
+  board HyperLynx simulates in the board step. Copper counts from the bottom, Metal 1 to n (the stack
   table says which is which); a box per layer hides it.
 * DRC and LVS findings marked on the faded layout. A row of the check's table rings its marks
   while the pointer is on it, after a click, or reached with the Tab key: a DRC rule all of its
   violations, an LVS finding its own places; a mark tints its rows.
 * KiCad's drawing of a KiCad board, in the same colours as the layout.
-* under both, across the page: KiCad's drawing of the schematic (its box shows it at full size).
+* KiCad's drawing of the schematic, in the inputs.
 
-The page prints from the browser as A4 sheets on their side, in the same two columns.
+The page prints from the browser as A4 sheets on their side, in the same column.
 
 
 ## The API
@@ -207,7 +217,7 @@ own), `analysis` checks the results against limits (a table, printed and written
 | HyperLynx board | `layz.gds2hyp.convert.hyp` | | |
 | capacitance | `layz.pex.run.capacitance` | `layz.pex.analysis.coupling`, `totals` | `layz.pex.plots.matrix` |
 | E-field | `layz.field.run.field` | | cross-sections (figures), VTK |
-| DC, SI, S-parameters | `layz.hyperlynx.run.dc`, `si`, `sparam`, `info` | `layz.hyperlynx.analysis.*` | `layz.hyperlynx.plots.*` |
+| DC, SI, S-parameters | HyperLynx's GUI (`layz.hyperlynx.files` reads it) | `layz.hyperlynx.analysis.*` | `layz.hyperlynx.plots.*` |
 
 Each function's docstring documents its options. The markers open in KLayout over the GDS:
 `klayout design.gds -m results/.../drc.lyrdb`.
@@ -241,14 +251,13 @@ kept equal to it by `install/drawing.sh`; `layz/visual/SOURCE` names the commit 
 ### Design rules: layz.drc
 
 ```python
-checked = drc_run.drc(LAYOUT, RESULTS / "drc", kit="bonnrdl", suite="main", topcell=None, tile=20000.0)
-checked = drc_run.board(PCB, RESULTS / "drc", refill_zones=True, all_track_errors=False)
-drc_analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
+drc_run.drc(LAYOUT, DRC_DECK, out, topcell=None, tile=20000.0)   # DRC_DECK: a pdk.yml, tech/bonnrdl/pdk.yml
+drc_run.board(PCB, out, refill_zones=True, all_track_errors=False)
+drc_analysis.violations(out, max_violations=0, out=out / "violations.csv")
 ```
 
-A GDS goes through [gdscheck](https://github.com/aesc-silicon/gdscheck) with a kit's deck:
-`suite="geometry"` leaves out density, `tile` is gdscheck's merge tile (20 mm: board/RDL
-scale). A KiCad board goes through KiCad's own DRC, with the rules in the board. Rules of the RDL
+A GDS goes through [gdscheck](https://github.com/aesc-silicon/gdscheck) with every deck its
+pdk.yml lists (`decks:`), `tile` is gdscheck's merge tile (20 mm: board/RDL scale). A KiCad board goes through KiCad's own DRC, with the rules in the board. Rules of the RDL
 kit: [tech/bonnrdl](tech/bonnrdl/readme.md).
 
 ### Connectivity: layz.lvs
@@ -258,10 +267,10 @@ devices to recognise). KLayout extracts the nets from the stack's copper and via
 labels say what each net is meant to be.
 
 ```python
-checked = lvs_run.lvs(LAYOUT, RESULTS / "lvs", stack=STACK, schematic=SCHEMATIC)  # .kicad_sch or .net
-lvs_analysis.findings(checked, out=checked / "summary.csv")
-checked = lvs_run.board(PCB, RESULTS / "lvs", refill_zones=True)  # KiCad's schematic parity
-lvs_analysis.parity(checked, out=checked / "summary.csv")
+lvs_run.lvs(LAYOUT, out, stack=STACK, schematic=SCHEMATIC)  # .kicad_sch or .net
+lvs_analysis.findings(out, out=out / "summary.csv")
+lvs_run.board(PCB, out, refill_zones=True)  # KiCad's schematic parity (the schematic of the board's name beside it)
+lvs_analysis.parity(out, out=out / "summary.csv")
 ```
 
 **Labels.** A label names the net whose copper its **origin** lies on:
@@ -306,61 +315,36 @@ then sees with their lengths and coupling.
 
 ### DC, SI and S-parameters: layz.hyperlynx
 
-For HyperLynx the usual targets are `info`, `dc`, `si` and `sparams`, after `setup` and `board`.
-Each names its own files, nets, limits and every HyperLynx setting it uses (`layz.hyperlynx.run`
-documents them); one from [designs/ivtx_rdl/flow.py](designs/ivtx_rdl/flow.py), shortened:
+HyperLynx runs in its GUI, on the `.hyp` the board step makes; layz reads what the GUI saves
+beside it and checks and plots it. A step names the files it reads; `files.need(path, what)` and
+`files.newest(pattern)` skip the step where they are not there yet (`newest`: the newest
+`BATCH_DCDROP_*` folder, say).
 
-```python
-from layz.hyperlynx import analysis, plots, run
-
-
-@target
-def dc():
-    """DC drop and resistances of a 3 V rail and its return, against 5 %."""
-    out = RESULTS / "dc"
-    supply = run.dc(
-        BOARD,
-        out / "supply",
-        license="HyperLynx SI/PI",
-        sources={"VTX2_3V_1": {"voltage": 3.0, "net": "/3V_1", "pins": ["VTX2.1"], "ref_net": "/GND1", "ref_pins": ["VTX2.2"], "model": "simple", "resistance": 0.0, "inductance": 2e-9}},
-        loads={"V1": {"net": "/3V_1", "currents": {"V1.1": 0.1875, "V1.4": 0.1875, ...}, "resistance": 1e6, "ref_net": "/GND1", "ref_pin": "V1.44"}},
-        include_ref=True,
-        max_voltage_drop=5.0,
-        max_current_density=1.5e7,
-        max_via_current=1.0,
-    )
-    ret = run.dc_return(supply, out / "return")
-    analysis.dc_drop(supply, max_drop=0.05, out=out / "dc_drop.csv")
-    plots.plot_dc(supply, out, ret)
+```
+board/
+├── .hyp        # board geometry, stackup, nets, pins
+├── .bud        # VRMs, sinks, models, stimulus
+├── .bbd        # previous .bud, backup copy
+├── .pjh        # GUI preferences, SI simulation settings
+├── .dcs        # DC batch: nets and limits
+├── .bse        # S-parameter export: ports, frequencies
+└── Batch.gbs   # SI batch: nets, analyses
 ```
 
-The analyses (`layz.hyperlynx.run`) each copy the board into a run folder (with its `.bud`/`.pjh`
-project and the models beside it) and run there; what a run sets (sources, loads, models) it
-names itself:
-
-* `run.info`: stackup, nets with their lengths, VRMs, modelled pins.
-* `run.dc`: DC drop and resistances of the sources' nets, with the sources (where power comes
-  in: a connector's pins, voltage, reference pins, R, L) and loads (each chip's current per pin,
-  its return net) given: pin voltages and currents, every via's current, the resistance from each
-  source pin to each load pin, HyperLynx's CSV report, its PowerScope file and loss map;
-  `run.dc_return` re-solves a supply run's return nets as the supply (HyperLynx maps supply nets
-  only).
-* `run.si`: waveforms (`std`, `osc`) or an eye (`eye`, PRBS) of a net, with real line models
-  (or `lossy=False`, ...), `crosstalk=True`, `aggressors=` switched with HyperLynx's stock IBIS
-  driver, `jitter=` in seconds. Needs `xvfb-run` (BoardSim reports to EZwave).
-* `run.sparam`: S-parameters between pins, as Touchstone.
-* `analysis.dc_drop`, `analysis.eyes`, `analysis.crosstalk`, `analysis.sparams`: checks of run
-  folders against limits (drop per rail, eye height and width, crosstalk p-p, insertion and
-  return loss), printed as a table and written as CSV.
-* `plots.plot_dc`, `plots.plot_si`, `plots.plot_tdr`, `plots.plot_sparam`: figures of run
-  folders (`layz.figures`). DC: each pin's voltage and each via's current on the board, and per
-  layer the loss, the current density and the voltage drop from the VRM, each drawn inside the
-  outline of the layer's copper (the board from above, to scale). SI: the eye with its
-  opening, waveforms, crosstalk; TDR over time and distance. `setup.prepare()` finds HyperLynx
-  and builds its writable overlay.
-
-Install, overlay and license come from `LAYZ_HYPERLYNX_HOME` (the `SDD_HOME` folder; found under
-`/eda/Siemens` otherwise), `LAYZ_HYPERLYNX_OVERLAY` and `MGLS_LICENSE_FILE`.
+* DC drop batch (`BATCH_DCDROP_<time>/`: report.txt, DCDrop_<net>.txt and .tps):
+  `analysis.dc_setup(bud)` the VRMs and sinks, `analysis.dc_table(batch)` per net the drop,
+  current density and via current against the limits the batch ran with (a net whose simulation
+  failed fails, with HyperLynx's reason), `analysis.worst_pins`, `analysis.worst_vias`;
+  `plots.dc(batch)` per net and layer the voltage drop from the VRM (on a return net its rise)
+  and the current density, PowerScope's own maps (the .tps triangles), each inside its copper,
+  every net on one chart behind boxes and one colour scale over the values shown; the vias'
+  currents where they are.
+* S-parameter exports (`.s4p`, its ports named in its header): `analysis.sparams` mixed-mode
+  SDD21, SDD11, SDD22, SCD21 at a frequency, `analysis.tdr`; `plots.sparams`, `plots.tdr`
+  (impedance over time and distance, er from the .bud's dielectric).
+* oscilloscope exports (CSV): `analysis.eyes` and `plots.eyes` the differential waveforms' eyes at
+  the bit rate fitted to their crossings, `analysis.steps` and `plots.steps` a step's levels,
+  10-90 % edge, overshoot, ringback and settling.
 
 ### Capacitance and fields: layz.pex, layz.field
 

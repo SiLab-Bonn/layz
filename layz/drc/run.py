@@ -1,15 +1,16 @@
-"""Design rule check for a flow's targets (layz.flow): gdscheck with the kit's deck, every option
-given, into one folder.
+"""Design rule check for a flow's targets (layz.flow): gdscheck with every deck of a process's
+pdk.yml, every option given, into one folder.
 
     from layz.drc import analysis, run
 
-    checked = run.drc(GDS, RESULTS / "drc", kit="bonnrdl", suite="main", topcell=None, tile=20000.0)
-    analysis.violations(checked, max_violations=0, out=checked / "violations.csv")
+    out = Path("results/drc")
+    run.drc(Path("/data/top.gds"), Path("/data/layz/tech/bonnrdl/pdk.yml"), out, topcell=None, tile=20000.0)
+    analysis.violations(out, max_violations=0, out=out / "violations.csv")
 
 Writes drc.lyrdb (KLayout markers: `klayout GDS -m drc.lyrdb`), rules.csv (violations per
 rule) and job.json. A PCB is checked by KiCad itself, against the rules in its own board:
 
-    checked = run.board(PCB, RESULTS / "drc", refill_zones=True, all_track_errors=False)
+    run.board(PCB, Path("results/drc"), refill_zones=True, all_track_errors=False)
 
 which writes drc.json (KiCad's report: open the board in KiCad to see the markers) and the same
 rules.csv, so analysis.violations reads both.
@@ -24,30 +25,30 @@ from pathlib import Path
 from layz import log
 
 
-def drc(layout: Path, out: Path, *, kit: str, suite: str, topcell: str | None, tile: float) -> Path:
-    """Check ``layout`` against the rules of ``kit`` (tech/<kit>/pdk.yml).
+def drc(layout: Path, drc_deck: Path, out: Path, *, topcell: str | None, tile: float) -> Path:
+    """Check ``layout`` against every deck ``drc_deck`` lists (a gdscheck pdk.yml: its ``decks``;
+    the repo's are tech/<process>/pdk.yml).
 
-    suite    the deck's suite (main: everything; geometry: without density)
     topcell  None: the layout's only top cell
     tile     gdscheck's merge tile, µm (20000 for boards and RDL)
     """
     from layz import solvers
-    from layz.drc.check import DRC_DIR, kits, top_cell
+    from layz.drc.check import top_cell
 
-    if kit not in kits():
-        raise SystemExit(f"no DRC deck for kit {kit!r}; have: {', '.join(kits())}")
+    drc_deck, out = Path(drc_deck), Path(out)
+    decks = deck_names(drc_deck)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "job.json").write_text(json.dumps({"layout": str(layout), "kit": kit, "suite": suite, "topcell": topcell, "tile": tile}, indent=1))
+    (out / "job.json").write_text(json.dumps({"layout": str(layout), "drc_deck": str(drc_deck), "decks": decks, "topcell": topcell, "tile": tile}, indent=1))
     report = out / "drc.lyrdb"
     report.unlink(missing_ok=True)
-    cmd = [solvers.find("gdscheck"), "run", "--pdk-path", str(DRC_DIR), "-p", kit, "-s", suite, "-t", topcell or top_cell(Path(layout)), "--tile", str(tile), "-i", str(layout), "-r", str(report)]
+    cmd = [solvers.find("gdscheck"), "run", "-p", str(drc_deck), "-d", ",".join(decks), "-t", topcell or top_cell(Path(layout)), "--tile", str(tile), "-i", str(layout), "-r", str(report)]
     rc = log.run("gdscheck", cmd)
     if not report.exists():
         raise SystemExit(f"gdscheck wrote no report (exit {rc})")
     with open(out / "rules.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["rule", "violations"])
-        w.writerows({**dict.fromkeys(suite_rules(kit, suite), 0), **per_rule(report)}.items())  # every rule, passing ones with 0
+        w.writerows({**dict.fromkeys(deck_rules(drc_deck), 0), **per_rule(report)}.items())  # every rule, passing ones with 0
     (out / "markers.json").write_text(json.dumps({"on": "layout", "boxes": markers(report)}))
     return out
 
@@ -75,16 +76,27 @@ def markers(report: Path) -> list[dict]:
     return found
 
 
-def suite_rules(kit: str, suite: str) -> list[str]:
-    """Every rule id a kit's suite checks (its decks' rules), in the decks' order."""
+def deck_names(drc_deck: Path) -> list[str]:
+    """The decks a gdscheck pdk.yml lists, in its order."""
     import yaml
 
-    from layz.drc.check import DRC_DIR
+    drc_deck = Path(drc_deck)
+    if not drc_deck.is_file():
+        raise SystemExit(f"no DRC deck {drc_deck}: give a gdscheck pdk.yml (layz's are in tech/<process>/)")
+    decks = [d["name"] for d in (yaml.safe_load(drc_deck.read_text()) or {}).get("decks", [])]
+    if not decks:
+        raise SystemExit(f"{drc_deck} lists no decks")
+    return decks
 
+
+def deck_rules(drc_deck: Path) -> list[str]:
+    """Every rule id of every deck a gdscheck pdk.yml lists, in the decks' order."""
+    import yaml
+
+    drc_deck = Path(drc_deck)
     ids = []
-    for inc in yaml.safe_load((DRC_DIR / kit / "suites" / f"{suite}.yml").read_text()).get("include", []):
-        deck = DRC_DIR / kit / "decks" / f"{inc['deck']}.yml"
-        ids += [r["id"] for r in (yaml.safe_load(deck.read_text()) or {}).get("rules", []) if "id" in r]
+    for deck in (yaml.safe_load(drc_deck.read_text()) or {}).get("decks", []):
+        ids += [r["id"] for r in (yaml.safe_load((drc_deck.parent / deck["path"]).read_text()) or {}).get("rules", []) if "id" in r]
     return ids
 
 
@@ -121,7 +133,7 @@ def board(pcb: Path, out: Path, *, refill_zones: bool, all_track_errors: bool) -
     if not cli:
         raise SystemExit("kicad-cli not found: run install/kicad.sh")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "job.json").write_text(json.dumps({"board": str(pcb), "refill_zones": refill_zones, "all_track_errors": all_track_errors}, indent=1))
+    (out / "job.json").write_text(json.dumps({"layout": str(pcb), "refill_zones": refill_zones, "all_track_errors": all_track_errors}, indent=1))
     report = out / "drc.json"
     cmd = [cli, "pcb", "drc", "--format", "json", "--severity-all", "--units", "mm", "-o", str(report), *(["--refill-zones"] if refill_zones else []), *(["--all-track-errors"] if all_track_errors else []), str(pcb)]
     if log.run("kicad-cli", cmd):

@@ -732,6 +732,6 @@ def svg(spec: Plot | Figure, *, standalone: bool = True, ident: str | None = Non
     style = f"<style>{palette.css()}\n{css()}.plot text {{ font-family: serif; }}</style>" if standalone else ""
     rows = 1 if isinstance(spec, Plot) else math.ceil(len(spec.panels) / max(1, spec.columns))
     return (
-        f'<svg class="plot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_number(width)} {_number(height)}" '
+        f'<svg class="plot{" board" if isinstance(spec, Plot) and spec.board else ""}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_number(width)} {_number(height)}" '
         f'style="--rows:{rows}" role="img" aria-label="{escape(title, quote=True)}">{style}{body}</svg>'
     )

@@ -32,7 +32,7 @@ def lvs(layout: Path, out: Path, *, stack: dict, schematic: Path) -> Path:
     from layz.lvs.compare import compare, extract, schematic_netlist, write_report
 
     out.mkdir(parents=True, exist_ok=True)
-    (out / "job.json").write_text(json.dumps({"layout": str(layout), "stack": str(stack), "schematic": str(schematic)}, indent=1))
+    (out / "job.json").write_text(json.dumps({"layout": str(layout), "stack": stack, "schematic": str(schematic)}, indent=1))
     sch = schematic_netlist(Path(schematic))
     nets, labels, _ = extract(Path(layout), stackfile.load(stack))
     found, stats = compare(sch, labels)
@@ -62,9 +62,11 @@ def board(pcb: Path, out: Path, *, refill_zones: bool) -> Path:
     if not cli:
         raise SystemExit("kicad-cli not found: run install/kicad.sh")
     if not Path(pcb).with_suffix(".kicad_sch").exists():
-        raise SystemExit(f"no {Path(pcb).with_suffix('.kicad_sch').name} next to {pcb}: KiCad compares the board with its project's schematic")
+        from layz.flow import Skip
+
+        raise Skip(f"no {Path(pcb).with_suffix('.kicad_sch').name} next to {pcb}: KiCad compares the board with its project's schematic, of the board's name")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "job.json").write_text(json.dumps({"board": str(pcb), "refill_zones": refill_zones}, indent=1))
+    (out / "job.json").write_text(json.dumps({"layout": str(pcb), "refill_zones": refill_zones}, indent=1))
     report = out / "parity.json"
     if log.run("kicad-cli", [cli, "pcb", "drc", "--format", "json", "--schematic-parity", "--severity-all", "--units", "mm", "-o", str(report), *(["--refill-zones"] if refill_zones else []), str(pcb)]):
         raise SystemExit("kicad-cli pcb drc --schematic-parity failed")

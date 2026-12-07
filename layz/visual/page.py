@@ -1,7 +1,6 @@
 """The report every flow writes, in one format: a title, a line of its conditions, a summary of
-its steps (each one's status, result and time), then each step as a row, its tables at the left
-and what it made at the right (plots, a layout's views, a netlist). A narrow page shows one
-column, a step's tables first.
+its steps (each one's status, result and time), then each step in one column: its tables first,
+then what it made (plots, a layout's views, a netlist).
 
 A report is written twice from one description (``Report``): as Markdown (``markdown``: pipe
 tables and images of the figures' SVG files, readable as it is and by pandoc, for LaTeX too), and
@@ -185,14 +184,13 @@ def summary(report: Report) -> Table:
 
 
 def page_css() -> str:
-    """The page's own rules: a centred column at most 99rem wide of two parts, the tables' at the
-    left and the figures' at the right in the share 44 to 52 (44rem and 52rem at the page's full
-    width; both narrower alike in a narrower window); one column under 60em, tables first. Every
-    table is its column's width (one too wide for it scrolls inside it); every plot and layout is
-    the figures' column's width from one left edge (each drawn in one box, ``style.page_figure``).
-    A step's wide part lies under both across the page."""
+    """The page's own rules: one centred column at most 96rem wide (1536 px: four fifths of a
+    1080p display's width), each step's tables first and what it made under them. Every table is
+    the column's width (one too wide for it scrolls inside it); every plot and layout is the
+    column's width from one left edge (each drawn in one box, ``style.page_figure``). A step's
+    wide part lies under both."""
     return (
-        "body { max-width: 99rem; margin: 0 auto; padding: 0 1rem 2rem; background: Canvas; color: CanvasText; }\n"
+        "body { max-width: 96rem; margin: 0 auto; padding: 0 1rem 2rem; background: Canvas; color: CanvasText; }\n"
         # a host that sets the theme itself (data-theme on the root: a viewer's light or dark) over
         # the system's; its background the page's own either way (a page left without one is white)
         ':root[data-theme="dark"] { color-scheme: dark; } :root[data-theme="light"] { color-scheme: light; }\n'
@@ -207,19 +205,19 @@ def page_css() -> str:
         "pre { overflow-x: auto; margin: 0; }\n"
         # an image drawn for a white page keeps one on a dark page
         "img.paper { background: #fff; }\n"
-        ".row { display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 52fr); gap: 1em 3rem; align-items: start; }\n"
-        "@media (max-width: 60em) { .row { grid-template-columns: minmax(0, 1fr); } }\n"
-        # the tables' column scrolls with the page (held in view, a column taller than the window
-        # would hide its last rows until the row's end)
+        ".row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5em; align-items: start; }\n"
         ".row > :first-child { overflow-x: auto; }\n"
         ".row > :first-child table { width: 100%; } .row table + table { margin-top: 1em; }\n"
         ".row svg[viewBox] { display: block; }\n"
-        ".row svg.plot { width: 100%; height: auto; }\n"
+        # a plot (drawn for a 640 px box) at most 64rem wide, its text no larger than a table's
+        # headings; a board from above and a layout the column's whole width (flat: their detail)
+        ".row svg.plot { width: 100%; max-width: 64rem; height: auto; }\n"
+        ".row svg.plot.board { max-width: none; }\n"
         ".row svg.layout { width: 100%; height: auto; }\n"
         ".row > div > * + * { margin-top: 1em; }\n"
         # a step laid out across: its tables over the page's width, what it made under them
         ".row.across > * { grid-column: 1 / -1; position: static; }\n"
-        ".row.across svg.layout, .row.across svg.plot { max-width: 52rem; }\n"
+        ".row.across svg.layout, .row.across svg.plot:not(.board) { max-width: 64rem; }\n"
         # tabs: a row of radio buttons, a tab's nets under it
         ".tabs fieldset { border: 0; padding: 0; margin: .3em 0; } .tabs label { white-space: nowrap; margin-right: .8em; }\n"
         ".tabs fieldset.kinds { border-bottom: 1px solid var(--guide); padding-bottom: .3em; }\n"
@@ -238,8 +236,8 @@ def page_css() -> str:
 
 def print_css() -> str:
     """The page on paper (a browser's Print, to a printer or a PDF): an A4 sheet on its side, the
-    page's 99rem its width inside 10 mm margins (the root's text 10.5 px: 8 pt, a printed figure's
-    own), so the two columns print as they stand on a screen; always the light scheme; a table, a
+    page's column its width inside 10 mm margins (the root's text 10.5 px: 8 pt, a printed
+    figure's own), a step's tables over its figures as on a screen; always the light scheme; a table, a
     figure and a listing kept whole on a sheet, a heading with what follows it; the boxes that
     switch layers and views left out."""
     return (
@@ -247,8 +245,6 @@ def print_css() -> str:
         "@media print {\n"
         ":root { font-size: 10.5px; color-scheme: light; }\n"
         "body { max-width: none; padding: 0; }\n"
-        # the two columns whatever width a browser first lays a sheet out at
-        ".row { grid-template-columns: minmax(0, 44fr) minmax(0, 52fr); }\n"
         ".row > :first-child { overflow: visible; }\n"
         "h1, h2 { break-after: avoid; }\n"
         "table, svg, pre, img, picture { break-inside: avoid; }\n"

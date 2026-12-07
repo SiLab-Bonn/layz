@@ -4,11 +4,11 @@ browser's own fonts, its light or dark scheme) and report.md (the same as Markdo
 SVG files in report/). Open the page in a browser as it is, from the file manager (a machine
 mounted over SFTP too).
 
-First a summary of the flow's steps (status, result, time), then each step as a row: at the left
-its tables (the CSVs it wrote, the board's facts and stack), at the right what it made: its
-figures (the specs layz.figures wrote), the layout from above and as solids, a check's findings
-marked on the layout (a row of the check's table picks its marks), KiCad's drawing of a board;
-under both, across the page, KiCad's drawing of the schematic.
+First a summary of the flow's steps (status, result, time), then the run's inputs (its layout,
+stack and schematic, as its tools recorded them), then each step in one column: first its tables
+(the CSVs it wrote, the board's facts and stack), then what it made: its figures (the specs
+layz.figures wrote), the layout from above and as solids, a check's findings marked on the
+layout (a row of the check's table picks its marks), KiCad's drawing of a board.
 """
 
 from __future__ import annotations
@@ -29,13 +29,13 @@ from layz.visual.table import Table
 # the kinds of a step's results (its figures' names before "__"), each a section of the step where
 # it has several: these first, in this order, under these headings; any other kind after them as
 # the step made it, its name its heading
-KINDS = {"dc_voltage_drop": "Voltage drop", "dc_current_density": "Current density", "dc_via_current": "Via current", "dc_loss_map": "Loss", "dc_pin_voltage": "Pin voltages", "tdr": "TDR", "eye": "Eye", "waveforms": "Waveforms", "crosstalk": "Crosstalk", "sparams": "S-parameters"}
+KINDS = {"dc_voltage_drop": "Voltage drop", "dc_current_density": "Current density", "dc_via_current": "Via current", "eye": "Eye", "step": "Step response", "sparams": "S-parameters", "tdr": "TDR"}
 # the kind each of a step's tables (its CSV's name) goes with; a table of none stays in the step's
 # own row (power integrity's per-net review)
-TABLE_KIND = {"dc_drop": "dc_voltage_drop", "resistance": "dc_voltage_drop", "current_density": "dc_current_density", "dc_loss": "dc_loss_map", "pin_voltages": "dc_pin_voltage", "via_currents": "dc_via_current", "pins": "dc_pin_voltage", "tdr": "tdr", "eyes": "eye", "eyes_clk_cmd": "eye", "crosstalk": "crosstalk", "sparams": "sparams"}
-LEFT_OUT = {"dc_pin_voltage"}  # figures a report leaves out (the pins' table holds their values)
-TABLES_LEFT_OUT = {"resistance", "pins", "connectivity"}  # tables a report leaves to their files (the per-net table has each net's R min and max; pin_voltages the worst pins; connectivity: the HyperLynx board's pins its copper misses)
-WIDE_TABLES = {"dc_config"}  # tables across the page under the step's own row: a setup's overview
+TABLE_KIND = {"worst_pins": "dc_voltage_drop", "worst_vias": "dc_via_current", "eyes": "eye", "steps": "step", "sparams": "sparams", "tdr": "tdr"}
+LEFT_OUT: set[str] = set()  # figures a report leaves out
+TABLES_LEFT_OUT = {"connectivity"}  # tables a report leaves to their files (connectivity: the HyperLynx board's pins its copper misses)
+WIDE_TABLES: set[str] = set()  # tables under the step's figures
 TITLES = {"sparams": "S-parameters", "board": "Mechanical analysis"}  # headings other than a step's name in words
 ACRONYMS = {"drc": "DRC", "lvs": "LVS", "pex": "PEX", "dc": "DC", "si": "SI", "pi": "PI", "tdr": "TDR", "hyp": "HyperLynx"}
 
@@ -81,8 +81,8 @@ def write(folder: Path) -> Path:
 
 
 def build(folder: Path) -> Report:
-    """A run's folder as a report: its steps in the flow's order, each with its tables and what it
-    made."""
+    """A run's folder as a report: its inputs, then its steps in the flow's order, each with its
+    tables and what it made."""
     run = json.loads((folder / "run.json").read_text())
     inputs = run.get("inputs", {})
     targets = [t for t in run.get("targets", []) if t]
@@ -90,20 +90,20 @@ def build(folder: Path) -> Report:
     hyp = Path(run.get("board") or inputs.get("board") or "")
     board_step = next((t["name"] for t in targets if t["name"] in hyp.parts), "board") if on_board else None
     keys: list[str] = []
-    steps = []
-    for index, t in enumerate(targets):
+    given: list = [_inputs(run, folder, source)]  # the run's inputs: what its tools read
+    drawn: list = []
+    if source:
+        given.append(_stack(source))
+        drawn.append(_views("layout", "layout, from above", source, keys))
+    elif Path(inputs.get("layout") or "").suffix == ".kicad_pcb":
+        drawn += _kicad(Path(inputs["layout"]), folder, "board")
+    drawn += _schematic(run, folder, given)
+    steps = [Step("Inputs", tables=given, shown=drawn)]
+    for t in targets:
         out = folder / t["name"]
         tables: list[Table] = []
         shown: list = []
-        wide: list = []  # under both columns, across the page: a schematic's sheets
-        if index == 0:  # setup: the inputs it named
-            tables.append(_inputs(run, folder, source))
-            if source:
-                tables.append(_stack(source))
-                shown.append(_views("layout", "layout, from above", source, keys))
-            elif Path(inputs.get("layout") or "").suffix == ".kicad_pcb":
-                shown += _kicad(Path(inputs["layout"]), folder, "board")
-            wide += _schematic(run, folder, tables)
+        wide: list = []  # under its figures: a table too wide for the column
         if t["name"] == board_step:  # the board HyperLynx simulates; its stack where no layout showed it
             tables += [_facts(on_board, run)] + ([] if source else [_stack(on_board)])
             shown.append(_views("board", "board, from above", on_board, keys))
@@ -121,7 +121,7 @@ def build(folder: Path) -> Report:
                 sections.append(Step(KINDS.get(kind, kind.replace("_", " ")), tables=mine, shown=list(figs), tabs=_nets(kind, figs)))
             named = [(stem, table) for stem, table in named if TABLE_KIND.get(stem) not in kinds]
             made = []
-        tables += [table for _, table in named]  # in the tables' column, at its width
+        tables += [table for _, table in named]
         if t.get("error") and len(t["error"]) > 90:  # longer than the summary holds: whole, here
             tables.append(Table(["error"], [{"error": t["error"]}]))
         marked = _marked(out, t["name"], source, on_board, keys, tables + [w for w in wide if isinstance(w, Table)])
@@ -241,9 +241,9 @@ def _short(path: str, folder: Path) -> str:
 
 
 def _inputs(run: dict, folder: Path, source: dict | None = None) -> Table:
-    """What the flow's setup named: the flow and every file it reads (its layout, schematic, the
-    source of its HyperLynx board, models), its stack (in the flow); not the board the flow makes
-    (an output: the mechanical analysis shows it); and the layout's pins (its labels: each names the net of the pad it stands on)."""
+    """The flow and what its tools read (its layout, schematic, stack: in the flow), as they
+    recorded it; not the board the flow makes (an output: the mechanical analysis shows it); and
+    the layout's pins (its labels: each names the net of the pad it stands on)."""
     rows = [{"input": "flow", "file": _short(run.get("flow", ""), folder)}]
     rows += [{"input": k, "file": f"in the flow ({v.get('name', '')})" if isinstance(v, dict) else _short(str(v), folder)} for k, v in run.get("inputs", {}).items()]
     if source is not None:
@@ -289,8 +289,8 @@ def _drawn(sch: Path, folder: Path) -> list[Drawing]:
 
 
 def _schematic(run: dict, folder: Path, tables: list[Table]) -> list[Drawing]:
-    """The schematic the setup named (else the one beside a KiCad board): KiCad's drawing of each
-    sheet; a netlist's nets as a table."""
+    """The schematic the run's tools read (else the one beside a KiCad board): KiCad's drawing of
+    each sheet; a netlist's nets as a table."""
     from layz.report import layout as draw
 
     inputs = run.get("inputs", {})
@@ -337,7 +337,7 @@ def _tables(out: Path) -> list[tuple[str, Table]]:
     if not out.is_dir():
         return []
     read = []
-    for f in sorted((f for f in out.glob("*.csv") if f.stat().st_size < 64_000), key=lambda f: f.stat().st_mtime):
+    for f in sorted((f for f in out.glob("*.csv") if f.stat().st_size < 64_000), key=lambda f: (f.stat().st_mtime, f.name)):  # written at once: by name
         with open(f, newline="") as fh:
             rows = list(csv.reader(fh))
         if len(rows) > 1 and len(rows[0]) <= 30:
