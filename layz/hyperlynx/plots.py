@@ -414,13 +414,12 @@ def eye_traces(t, v, ui: float, centre: float, *, skip_ui: float, hist: np.ndarr
     return xs, ys, weights
 
 
-def _eye_plot(name: str, t, v, ui: float) -> Plot:
+def _eye_plot(name: str, t, v, ui: float, span: float) -> Plot:
     """One eye: two-UI windows of the waveform drawn over each other, each coloured by how common
     its path is (eye_traces; each eye centred at 1 UI, its crossings near 0.5 and 1.5), the
-    opening outlined (eye()'s hexagon) with its height and width inside; a waveform that carries
-    nothing (an unconnected pin, no driver) says so."""
+    opening outlined (eye()'s hexagon) with its height and width inside, on a voltage axis from
+    -``span`` to ``span``; a waveform that carries nothing (an unconnected pin, no driver) says so."""
     e = eye(t, v, ui)
-    span = max(np.abs(v).max(), 1e-3) * 1.1
     if not np.isfinite(e["centre"]):
         return Plot(name=name, title=name, x_label="Time (s)", y_label="Voltage (V)", x=[0.0, 2 * ui], series={}, y_range=(-span, span), notes=[Note(0.1 * ui, 0.0, "no signal")])
     nx, ny = 480, 300
@@ -440,12 +439,13 @@ def _eye_plot(name: str, t, v, ui: float) -> Plot:
 def eyes(path: Path, out: Path) -> list[Path]:
     """The eye of each differential waveform of an oscilloscope export (eye: one panel each, a
     page switches between them), at the bit rate fitted to the first's crossings
-    (unit_interval)."""
+    (unit_interval), all on one voltage scale: the largest waveform's."""
     t, waves = differential(path)
     if not waves:
         return []
     ui = unit_interval(t, next(iter(waves.values())))
-    panels = [_eye_plot(name, t, v, ui) for name, v in waves.items()]
+    span = max(max(float(np.abs(v).max()) for v in waves.values()), 1e-3) * 1.1  # one voltage scale for every eye: they compare at a glance
+    panels = [_eye_plot(name, t, v, ui, span) for name, v in waves.items()]
     title = f"Eyes at {1 / ui / 1e6:.1f} Mb/s ({Path(path).name})"
     if len(panels) == 1:
         panels[0].name, panels[0].title = "eye", f"{title}: {panels[0].title}"

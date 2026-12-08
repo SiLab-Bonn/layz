@@ -473,6 +473,25 @@ def test_hyperlynx_plots(tmp_path):
     assert isinstance(tdr, Figure) and tdr.switched and [p.y_label for p in tdr.panels] == ["Impedance (Ω)", "Reflection coefficient", "TDR voltage (V)"] and tdr.panels[0].x2.label == "Distance (m)"
 
 
+def test_eyes_share_one_scale(tmp_path):
+    """Every eye of an export on one voltage scale, the largest waveform's (a page switching between
+    them keeps its axis)."""
+    import numpy as np
+
+    from layz import figures
+    from layz.hyperlynx import plots
+
+    t = np.arange(0, 400e-9, 50e-12)
+    bits = np.random.default_rng(2).integers(0, 2, 64)
+    v = np.where(bits[(t // 6.25e-9).astype(int) % 64], 0.4, -0.4)
+    export = tmp_path / "eyes.csv"
+    waves = {"V V [A.1 (at pin) / A.2 (at pin)]": v, "V V [B.1 (at pin) / B.2 (at pin)]": v / 4}
+    export.write_text(".HEADER\n..NAMES\nTime," + ",".join(waves) + "\n.DATA\n" + "\n".join(f"{a:.6e}," + ",".join(f"{w[k]:.5f}" for w in waves.values()) for k, a in enumerate(t)) + "\n")
+    plots.eyes(export, tmp_path)
+    big, small = figures.read(tmp_path / "eye.json").panels
+    assert big.y_range == small.y_range == pytest.approx((-0.44, 0.44))
+
+
 def test_unit_interval():
     """A waveform's bit rate from all its crossings: 320 Mb/s sampled 14 times a bit."""
     import numpy as np
