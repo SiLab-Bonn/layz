@@ -14,11 +14,13 @@ every figure as SVG and PDF in results/report/): open the page in a browser as i
 --report FLOW` opens it again).
 
 A design's flow.py is a list of steps: each a function without arguments, decorated with
-``@target``, that names every file it reads and writes itself, one to a variable. A file it reads
-(a layout, a schematic, a HyperLynx result) is an absolute path; what it writes is under
-``results/<step>``, relative to the folder layz runs in. So a copy of a flow.py reads the same
-files and gives the same results; ``load`` refuses any other relative path, and ``__file__``. A
-value two steps share (a stack) is a module-level constant. A step does its work by calling
+``@target``, that names every file it reads and writes itself, one to a variable. Its paths are
+relative to the folder layz runs in, the design's work folder: what it reads there (a layout, a
+schematic, a HyperLynx result: ``files/top.gds``), what it writes under ``results/<step>``; a file
+layz ships from ``layz.REPO`` (its DRC decks); an absolute path where a file lies elsewhere. So
+the flow runs on any machine and from any place, in the work folder; ``load`` refuses
+``__file__`` (a path from where the flow file lies). A value two steps share (a stack) is a
+module-level constant. A step does its work by calling
 layz's Python API, one module per tool, each the same way: ``run`` runs the tool into a folder
 with every option given, ``analysis`` checks the results against limits (a table, printed and
 written as CSV), ``plots`` plots them as figure specs (layz.figures):
@@ -31,14 +33,15 @@ written as CSV), ``plots`` plots them as figure specs (layz.figures):
     layz.hyperlynx.analysis / plots               HyperLynx's results, as its GUI saves them
 
     from pathlib import Path
+    from layz import REPO
     from layz.drc import analysis, run
     from layz.flow import target
 
     @target
     def drc():
         \"\"\"The layout against every rule of its process.\"\"\"
-        layout = Path("/data/chip/top.gds")
-        drc_deck = Path("/data/layz/tech/bonnrdl/pdk.yml")
+        layout = Path("files/top.gds")
+        drc_deck = REPO / "tech" / "bonnrdl" / "pdk.yml"
         out = Path("results/drc")
         run.drc(layout, drc_deck, out, topcell=None, tile=20000.0)
         analysis.violations(out, max_violations=0, out=out / "violations.csv")
@@ -54,7 +57,6 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
-import os
 import sys
 import time
 from collections.abc import Callable
@@ -74,19 +76,11 @@ def target(function: Callable[[], dict | None]) -> Callable[[], dict | None]:
 
 
 def check_paths(flow: Path) -> None:
-    """Refuse a flow whose paths depend on where it lies: a ``Path("...")`` neither absolute (a file
-    it reads) nor under results/ (what it writes, in the folder layz runs in), or a use of
-    ``__file__``."""
-    bad = []
-    for node in ast.walk(ast.parse(Path(flow).read_text(), str(flow))):
-        if isinstance(node, ast.Name) and node.id == "__file__":
-            bad.append(f"line {node.lineno}: __file__ (a path beside the flow file)")
-        elif isinstance(node, ast.Call) and (getattr(node.func, "id", None) or getattr(node.func, "attr", None)) == "Path" and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-            text = node.args[0].value
-            if not os.path.isabs(text) and Path(text).parts[:1] != (RESULTS,):
-                bad.append(f"line {node.lineno}: Path({text!r})")
+    """Refuse a flow whose paths depend on where its file lies (a use of ``__file__``): its paths are
+    relative to the folder layz runs in, or absolute, so a copy of it reads the same files."""
+    bad = [f"line {node.lineno}: __file__" for node in ast.walk(ast.parse(Path(flow).read_text(), str(flow))) if isinstance(node, ast.Name) and node.id == "__file__"]
     if bad:
-        raise SystemExit(f"{flow}: every path must be absolute (a file it reads) or under {RESULTS}/ (what it writes), so a copy of the flow reads the same files:\n  " + "\n  ".join(bad))
+        raise SystemExit(f"{flow}: a path from __file__ depends on where the flow file lies; name files relative to the folder layz runs in (the design's work folder), from layz.REPO (a file layz ships), or absolute:\n  " + "\n  ".join(bad))
 
 
 def load(flow: Path) -> dict[str, Callable[[], None]]:

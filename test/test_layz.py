@@ -674,19 +674,19 @@ def test_flow_records_what_its_tools_read(tmp_path, monkeypatch):
     assert targets.results_of(targets.load(flow), flow) == (run_in / "results").resolve()
 
 
-def test_flow_paths_are_absolute_or_results(tmp_path):
-    """A flow's paths: a file it reads absolute, what it writes under results/; a path beside the
-    flow file (relative, or from __file__) is refused, so a copy reads the same files."""
+def test_flow_paths_not_from_the_flow_file(tmp_path):
+    """A flow's paths: relative to the folder layz runs in (its work folder), from layz.REPO, or
+    absolute; a path from __file__ (where the flow file lies) is refused, so a copy of a flow
+    reads the same files."""
     from layz import flow as targets
 
     good = tmp_path / "good.py"
-    good.write_text('from pathlib import Path\nfrom layz.flow import target\n\n@target\ndef a():\n    layout = Path("/data/a.gds")\n    out = Path("results/a")\n')
+    good.write_text('from pathlib import Path\nfrom layz import REPO\nfrom layz.flow import target\n\n@target\ndef a():\n    layout = Path("files/a.gds")\n    deck = REPO / "tech" / "bonnrdl" / "pdk.yml"\n    other = Path("/data/b.gds")\n    out = Path("results/a")\n')
     assert list(targets.load(good)) == ["a"]
-    for body in ('layout = Path("a.gds")', 'out = Path("output/a")', "here = Path(__file__).parent"):
-        bad = tmp_path / "bad.py"
-        bad.write_text(f"from pathlib import Path\nfrom layz.flow import target\n\n@target\ndef a():\n    {body}\n")
-        with pytest.raises(SystemExit, match="line 6"):
-            targets.load(bad)
+    bad = tmp_path / "bad.py"
+    bad.write_text("from pathlib import Path\nfrom layz.flow import target\n\n@target\ndef a():\n    here = Path(__file__).parent / 'a.gds'\n")
+    with pytest.raises(SystemExit, match="line 6: __file__"):
+        targets.load(bad)
 
 
 def test_flow_skip(tmp_path, monkeypatch):

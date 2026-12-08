@@ -1,11 +1,12 @@
 # iVTX flex: the 45 cm flex cable from the RDL ladder (iVTX1) to the DAQ's connector (J1). KiCad's
-# DRC and schematic parity, the board for HyperLynx, and HyperLynx's results.
+# DRC and schematic parity, the board for HyperLynx, and HyperLynx's results. Run in the design's
+# work folder (on juno: Andreas' Flex):
 #
-#   cd <where the results go> && layz --run /users/aulm/layz/designs/ivtx_flex/flow.py
+#   cd /users/aulm/ivtx/Flex && layz --run /users/aulm/layz/designs/ivtx_flex/flow.py
 #
-# Every input is an absolute path; every output is under results/, relative to the folder layz
-# runs in. HyperLynx runs in its GUI on the board's .hyp, its project in /users/aulm/ivtx/Flex; a
-# HyperLynx step whose files are not there yet is skipped.
+# Every path is relative to the work folder: the board and its schematic, the steps' results in
+# results/, and HyperLynx's project in results/board (the .hyp the board step writes, the GUI's
+# .bud and DC drop batches beside it). A HyperLynx step whose files are not there yet is skipped.
 
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from layz.lvs import run as lvs_run
 @target
 def drc():
     """KiCad's DRC of the flex, with the rules in its board."""
-    layout = Path("/users/aulm/ivtx/Flex/flex_50um.kicad_pcb")
+    layout = Path("flex_50um.kicad_pcb")
     out = Path("results/drc")
     drc_run.board(layout, out, refill_zones=True, all_track_errors=False)
     drc_analysis.violations(out, max_violations=0, out=out / "violations.csv")
@@ -32,7 +33,7 @@ def drc():
 def lvs():
     """KiCad's schematic parity of the flex (footprints and nets against the schematic of the
     board's name beside it), and unconnected copper."""
-    layout = Path("/users/aulm/ivtx/Flex/flex_50um.kicad_pcb")
+    layout = Path("flex_50um.kicad_pcb")
     out = Path("results/lvs")
     lvs_run.board(layout, out, refill_zones=True)
     lvs_analysis.parity(out, out=out / "summary.csv")
@@ -42,7 +43,7 @@ def lvs():
 def board():
     """The board for HyperLynx (KiCad's exporter), its signal nets (up to 0.3 mm wide) as traces;
     GND and +3V0 stay pours. The pins their net's copper doesn't reach."""
-    layout = Path("/users/aulm/ivtx/Flex/flex_50um.kicad_pcb")
+    layout = Path("flex_50um.kicad_pcb")
     out = Path("results/board")
     hyp = out / "flex_50um.hyp"
     gds2hyp.hyp(layout, hyp, stack=None, refill=True, traces="auto", trace_max_width=0.3)
@@ -53,8 +54,8 @@ def board():
 def power_integrity():
     """DC drop of the ladder's 3 V supply over the flex and its return: the newest HyperLynx DC
     drop batch, against the limits it ran with."""
-    bud = need(Path("/users/aulm/ivtx/Flex/flex_50um.bud"), "the board's HyperLynx setup")  # its VRMs and sinks
-    batch = newest(Path("/users/aulm/ivtx/Flex/BATCH_DCDROP_*"))
+    bud = need(Path("results/board/flex_50um.bud"), "the board's HyperLynx setup")  # its VRMs and sinks
+    batch = newest(Path("results/board/BATCH_DCDROP_*"))
     out = Path("results/power_integrity")
     analysis.dc_setup(bud, out=out / "dc_setup.csv")
     analysis.dc_table(batch, out=out / "dc_table.csv")

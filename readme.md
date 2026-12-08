@@ -105,12 +105,13 @@ itself, a dict (no stack files); the format is in [docs/stacks.md](docs/stacks.m
 
 A design's whole flow, from DRC and LVS to SI and power, is the **targets** of its `flow.py`:
 each step a function decorated `@target`, without arguments. Each names every file it reads and
-writes, one to a variable: a file it reads (a layout, a schematic, a HyperLynx result) is an
-absolute path, what it writes is under `results/<step>`, relative to the folder layz runs in. So a
-copy of a flow.py reads the same files and gives the same results; layz refuses any other
-relative path, and `__file__`. A value two steps share (the stack) is a module-level constant.
-`layz --run` runs the steps in the file's order, into `results/` here, and stops at the first that
-fails; a step whose HyperLynx files are not there yet is skipped:
+writes, one to a variable, relative to the folder layz runs in: the design's **work folder**,
+which holds its files (`files/top.gds`) and gets its results (`results/<step>`). A file layz
+ships (a DRC deck) comes from `layz.REPO`, a file elsewhere by its absolute path. So a flow runs on
+any machine where its work folder is, and a copy of it reads the same files; layz refuses
+`__file__` (a path from where the flow file lies). A value two steps share (the stack) is a
+module-level constant. `layz --run` runs the steps in the file's order, into `results/` here, and
+stops at the first that fails; a step whose HyperLynx files are not there yet is skipped:
 
 ```sh
 cd /users/aulm/ivtx/RDL/V2_tests                           # results/ goes here
@@ -122,6 +123,7 @@ From [designs/ivtx_rdl/flow.py](designs/ivtx_rdl/flow.py):
 
 ```python
 from pathlib import Path
+from layz import REPO
 from layz.drc import analysis as drc_analysis
 from layz.drc import run as drc_run
 from layz.flow import target
@@ -132,8 +134,8 @@ from layz.hyperlynx.files import need, newest
 @target
 def drc():
     """The layout against every rule of the Uni Bonn RDL."""
-    layout = Path("/users/aulm/ivtx/RDL/V2_tests/files/obelix1_ivtx_ladder_v2.gds")
-    drc_deck = Path("/users/aulm/layz/tech/bonnrdl/pdk.yml")
+    layout = Path("files/obelix1_ivtx_ladder_v2.gds")
+    drc_deck = REPO / "tech" / "bonnrdl" / "pdk.yml"
     out = Path("results/drc")
     drc_run.drc(layout, drc_deck, out, topcell=None, tile=20000.0)
     drc_analysis.violations(out, max_violations=0, out=out / "violations.csv")
@@ -142,8 +144,8 @@ def drc():
 @target
 def power_integrity():
     """DC drop of the supplies and their returns: the newest HyperLynx DC drop batch."""
-    bud = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/obelix1_ivtx_ladder_v2.bud"), "the board's HyperLynx setup")
-    batch = newest(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/BATCH_DCDROP_*"))
+    bud = need(Path("results/board/obelix1_ivtx_ladder_v2.bud"), "the board's HyperLynx setup")
+    batch = newest(Path("results/board/BATCH_DCDROP_*"))
     out = Path("results/power_integrity")
     analysis.dc_setup(bud, out=out / "dc_setup.csv")
     analysis.dc_table(batch, out=out / "dc_table.csv")
@@ -251,7 +253,7 @@ kept equal to it by `install/drawing.sh`; `layz/visual/SOURCE` names the commit 
 ### Design rules: layz.drc
 
 ```python
-drc_run.drc(LAYOUT, DRC_DECK, out, topcell=None, tile=20000.0)   # DRC_DECK: a pdk.yml, tech/bonnrdl/pdk.yml
+drc_run.drc(LAYOUT, DRC_DECK, out, topcell=None, tile=20000.0)   # DRC_DECK: a pdk.yml, REPO / "tech/bonnrdl/pdk.yml"
 drc_run.board(PCB, out, refill_zones=True, all_track_errors=False)
 drc_analysis.violations(out, max_violations=0, out=out / "violations.csv")
 ```

@@ -25,7 +25,9 @@ V2_tests it writes the .hyp where HyperLynx's project is (`results/board`); Hype
 there (.bud, .pjh, batches, exports) are left as they are. A HyperLynx step whose files are not
 there yet is skipped.
 
-Every input is an absolute path, so the flow reads the same files wherever it lies. The stack is
+Every path is relative to the work folder (`files/` for the layout and schematic, `results/board`
+for HyperLynx's project; the DRC deck is layz's own, `layz.REPO`), so the flow runs on any machine
+where the folder is, and a copy of the flow reads the same files. The stack is
 in the flow (`STACK`: gold TopPad, copper M3 and M2, polyimide, the chips' aluminium pads). The
 limits of the eyes and S-parameters are first guesses, to be agreed on; the DC limits are the
 ones the batch ran with.

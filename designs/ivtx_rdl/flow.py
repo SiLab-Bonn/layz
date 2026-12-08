@@ -1,16 +1,21 @@
 # iVTX RDL ladder (obelix1 chips on the Uni Bonn RDL): DRC, LVS, the board for HyperLynx, and
 # HyperLynx's results. HyperLynx runs in its GUI on the board's .hyp; the steps after board read
-# what the GUI saved beside it.
+# what the GUI saved beside it. Run in the design's work folder (on juno: Andreas' V2_tests):
 #
 #   cd /users/aulm/ivtx/RDL/V2_tests && layz --run /users/aulm/layz/designs/ivtx_rdl/flow.py
 #
-# Every input is an absolute path, so a copy of this file reads the same files. Every output is
-# under results/, relative to the folder layz runs in. Run in V2_tests, the board step writes the
-# .hyp where the GUI's project is (results/board), as before; the HyperLynx steps read the GUI's
-# files there. A HyperLynx step whose files are not there yet is skipped.
+# Every path is relative to the work folder, so the flow runs on any machine where the folder is:
+#
+#   files/      the layout (.gds) and its schematic (.kicad_sch)
+#   results/    what the steps write; results/board also holds HyperLynx's project (the .hyp the
+#               board step writes, and the GUI's .bud, DC drop batches, S-parameter and
+#               oscilloscope exports beside it)
+#
+# The DRC deck is layz's own (layz.REPO). A HyperLynx step whose files are not there yet is skipped.
 
 from pathlib import Path
 
+from layz import REPO
 from layz.drc import analysis as drc_analysis
 from layz.drc import run as drc_run
 from layz.flow import target
@@ -46,8 +51,8 @@ STACK = {
 @target
 def drc():
     """The layout against every rule of the Uni Bonn RDL."""
-    layout = Path("/users/aulm/ivtx/RDL/V2_tests/files/obelix1_ivtx_ladder_v2.gds")
-    drc_deck = Path("/users/aulm/layz/tech/bonnrdl/pdk.yml")
+    layout = Path("files/obelix1_ivtx_ladder_v2.gds")
+    drc_deck = REPO / "tech" / "bonnrdl" / "pdk.yml"
     out = Path("results/drc")
     drc_run.drc(layout, drc_deck, out, topcell=None, tile=20000.0)
     drc_analysis.violations(out, max_violations=0, out=out / "violations.csv")
@@ -56,8 +61,8 @@ def drc():
 @target
 def lvs():
     """The layout's nets, named by its labels on the pin layers, against the schematic."""
-    layout = Path("/users/aulm/ivtx/RDL/V2_tests/files/obelix1_ivtx_ladder_v2.gds")
-    schematic = Path("/users/aulm/ivtx/RDL/V2_tests/files/obelix1_ivtx_ladder_v2.kicad_sch")
+    layout = Path("files/obelix1_ivtx_ladder_v2.gds")
+    schematic = Path("files/obelix1_ivtx_ladder_v2.kicad_sch")
     out = Path("results/lvs")
     lvs_run.lvs(layout, out, stack=STACK, schematic=schematic)
     lvs_analysis.findings(out, out=out / "summary.csv")
@@ -66,7 +71,7 @@ def lvs():
 @target
 def board():
     """The .hyp HyperLynx's GUI opens, and the pins their net's copper doesn't reach."""
-    layout = Path("/users/aulm/ivtx/RDL/V2_tests/files/obelix1_ivtx_ladder_v2.gds")
+    layout = Path("files/obelix1_ivtx_ladder_v2.gds")
     out = Path("results/board")
     hyp = out / "obelix1_ivtx_ladder_v2.hyp"
     gds2hyp.hyp(layout, hyp, stack=STACK, refill=False, traces="auto", trace_max_width=0.08)
@@ -77,8 +82,8 @@ def board():
 def power_integrity():
     """DC drop of the supplies and their returns: the newest HyperLynx DC drop batch, against the
     limits it ran with."""
-    bud = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/obelix1_ivtx_ladder_v2.bud"), "the board's HyperLynx setup")  # its VRMs and sinks
-    batch = newest(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/BATCH_DCDROP_*"))  # results, and the limits it ran with
+    bud = need(Path("results/board/obelix1_ivtx_ladder_v2.bud"), "the board's HyperLynx setup")  # its VRMs and sinks
+    batch = newest(Path("results/board/BATCH_DCDROP_*"))  # results, and the limits it ran with
     out = Path("results/power_integrity")
     analysis.dc_setup(bud, out=out / "dc_setup.csv")
     analysis.dc_table(batch, out=out / "dc_table.csv")
@@ -91,11 +96,11 @@ def power_integrity():
 def sparams():
     """Mixed-mode loss and TDR of the data pairs: HyperLynx's S-parameter exports (their ports,
     pins and pairs in their headers), at the Nyquist frequency of 320 Mb/s."""
-    bud = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/obelix1_ivtx_ladder_v2.bud"), "the board's HyperLynx setup")  # stackup: er for TDR distances
-    d1 = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/D1_N.s4p"), "D1's S-parameters")
-    d2 = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/D2_N.s4p"), "D2's S-parameters")
-    d3 = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/D3_N.s4p"), "D3's S-parameters")
-    d4 = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/D4_N.s4p"), "D4's S-parameters")
+    bud = need(Path("results/board/obelix1_ivtx_ladder_v2.bud"), "the board's HyperLynx setup")  # stackup: er for TDR distances
+    d1 = need(Path("results/board/D1_N.s4p"), "D1's S-parameters")
+    d2 = need(Path("results/board/D2_N.s4p"), "D2's S-parameters")
+    d3 = need(Path("results/board/D3_N.s4p"), "D3's S-parameters")
+    d4 = need(Path("results/board/D4_N.s4p"), "D4's S-parameters")
     out = Path("results/sparams")
     analysis.sparams([d1, d2, d3, d4], at_hz=160e6, min_sdd21_db=-3.0, max_sdd11_db=-10.0, out=out / "sparams.csv")
     analysis.tdr([d1, d2, d3, d4], bud, out=out / "tdr.csv")
@@ -107,8 +112,8 @@ def sparams():
 def signal_integrity():
     """Eyes and step responses at both ends of the data pairs: HyperLynx's oscilloscope exports
     (the bit rate fitted to the eyes' crossings)."""
-    eye = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/Oszilloscope_sims/all_latest_eye.csv"), "the eye export")
-    step = need(Path("/users/aulm/ivtx/RDL/V2_tests/results/board/Oszilloscope_sims/step_latest_2.csv"), "the step export")
+    eye = need(Path("results/board/Oszilloscope_sims/all_latest_eye.csv"), "the eye export")
+    step = need(Path("results/board/Oszilloscope_sims/step_latest_2.csv"), "the step export")
     out = Path("results/signal_integrity")
     analysis.eyes(eye, min_height=0.2, min_width_ui=0.7, out=out / "eyes.csv")
     analysis.steps(step, out=out / "steps.csv")  # 10-90 % edge, overshoot, ringback, settling
