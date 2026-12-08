@@ -13,3 +13,4 @@ run_*/
 *.lyrdb
 uv.lock
 results/
+build/
