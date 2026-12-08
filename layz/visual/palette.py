@@ -186,14 +186,14 @@ class LayerStyle:
 
 
 def metal_hue(level: int) -> Hue:
-    """The hue of metal ``level`` (from 1), as matplotlib's plots take their colours: blue, red,
-    green from the first metal up, then yellow, purple and orange, and round again (owner,
-    2026-12-04). The active area and the gate are purple and orange (``layer``), so the stack from
-    the active area up runs through the six hues twice: the active area, the gate and the first
-    four metals, then the fifth metal up (purple, orange, blue, red, green), and a nine-metal
-    stack's bottom and top look alike."""
+    """The hue of metal ``level`` (from 0), as matplotlib's plots take their colours: blue, red,
+    green from metal 0 up, then yellow, purple and orange, and round again (owner, 2026-12-04;
+    counted from metal 0 since 2026-12-08, so a kit with a metal 0 draws it blue, not in the gate's
+    orange). The active area and the gate are purple and orange (``layer``), so the stack from the
+    active area up runs through the six hues: the active area, the gate, metals 0 to 3, then metal
+    4 up (purple, orange, blue, ...). A kit without a metal 0 starts at red."""
     cycle = (Hue.BLUE, Hue.RED, Hue.GREEN, Hue.YELLOW, Hue.PURPLE, Hue.ORANGE)
-    return cycle[(level - 1) % len(cycle)]
+    return cycle[level % len(cycle)]
 
 
 def layer(key: str) -> LayerStyle:
@@ -221,7 +221,7 @@ def layer(key: str) -> LayerStyle:
             return LayerStyle(Hue.ORANGE, LayerGroup.IMPLANT, 0.0, (3, 3), False, 2)
         case "NP":
             return LayerStyle(Hue.BLUE, LayerGroup.IMPLANT, 0.0, (3, 3), False, 2.1)
-        case "OD":  # purple and orange, as the fifth and sixth metals (``metal_hue``)
+        case "OD":  # purple and orange, as metals 4 and 5 (``metal_hue``)
             return LayerStyle(Hue.PURPLE, LayerGroup.FRONT, 0.5, None, True, 4)
         case "PO":
             return LayerStyle(Hue.ORANGE, LayerGroup.FRONT, 0.5, None, True, 5)
