@@ -67,8 +67,8 @@ def write(folder: Path) -> Path:
     for old in [*drawn.glob("*.svg"), *drawn.glob("*.pdf")] if drawn.is_dir() else []:
         old.unlink()
     drawn.mkdir(parents=True, exist_ok=True)
-    lines = corereport.markdown(doc, drawn, pdf=True).splitlines()  # each plot's PDF beside its SVG
-    export.drawings(drawn)  # and each drawing's (layouts, the schematic): for slides and papers
+    lines = corereport.markdown(doc, drawn).splitlines()
+    export.drawings(drawn)  # each SVG's PDF, the same drawing (plots, layouts, the schematic): for slides and papers
     export.tables(doc, drawn / "tables")  # every table as LaTeX
     for i, line in enumerate(lines):  # its images: in report/
         if line.startswith("![") and line.endswith(".svg)"):

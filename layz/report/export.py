@@ -1,59 +1,24 @@
 """A run's figures and tables for slides and papers, written with its report (layz.report.run.write):
-in FOLDER/report/, beside the SVGs the Markdown shows, a PDF of each drawing (a layout, the
-schematic, a check's marks: the SVG in its light colours, without the pin labels a page shows on
-request), and in FOLDER/report/tables/ every table of the report as LaTeX (booktabs), named by its
-step and its place there. The plots' own PDFs come from the Markdown (layz.visual.page, pdf=True).
+in FOLDER/report/, beside the SVGs the Markdown shows, a PDF of each (a plot, a layout, the
+schematic, a check's marks: the SVG itself in its light colours, layz.figures.pdf), and in
+FOLDER/report/tables/ every table of the report as LaTeX (booktabs), named by its step and its
+place there.
 """
 
 from __future__ import annotations
 
-import re
-import shutil
-import subprocess
 from pathlib import Path
 
 from layz.visual import page as corereport
 from layz.visual.table import Table, shown
 
-_LIGHT_DARK = re.compile(r"light-dark\(\s*([^,()]+(?:\([^()]*\))?)\s*,\s*[^()]+(?:\([^()]*\))?\s*\)")
-_PIN = re.compile(r'<g class="pin [^"]*">(?:(?!</g>).)*</g>', re.S)
-
-
-_VAR_DEF = re.compile(r"(--[\w-]+)\s*:\s*([^;}]+)")
-_VAR_USE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,\s*([^()]+))?\)")
-
-
-def printable(svg: str) -> str:
-    """An SVG of the report as a printed page shows it, for a converter that knows no colour scheme
-    and no CSS variables: each light-dark() colour its light one, each var() its value, the pin
-    labels left out."""
-    svg = _LIGHT_DARK.sub(r"\1", svg)
-    values = {name: value.strip() for name, value in _VAR_DEF.findall(svg)}
-    for _ in range(4):  # a variable may name another
-        svg = _VAR_USE.sub(lambda m: values.get(m.group(1), (m.group(2) or "").strip() or m.group(0)), svg)
-    return _PIN.sub("", svg)
-
 
 def drawings(folder: Path) -> list[Path]:
-    """A PDF beside each SVG in ``folder`` that has none (the plots have theirs): with rsvg-convert;
-    none without it (said once)."""
-    tool = shutil.which("rsvg-convert")
-    made = []
-    svgs = [s for s in sorted(folder.glob("*.svg")) if not s.with_suffix(".pdf").exists()]
-    if svgs and tool is None:
-        print("warning: no rsvg-convert: the layouts' PDFs are not written (apt install librsvg2-bin)")
-        return made
-    for svg in svgs:
-        light = svg.with_name(f".{svg.stem}.print.svg")
-        light.write_text(printable(svg.read_text()))
-        try:
-            subprocess.run([tool, "-f", "pdf", "-o", str(svg.with_suffix(".pdf")), str(light)], check=True, capture_output=True)
-            made.append(svg.with_suffix(".pdf"))
-        except subprocess.CalledProcessError as e:
-            print(f"warning: {svg.name}: no PDF ({e.stderr.decode(errors='replace').strip()[:200]})")
-        finally:
-            light.unlink(missing_ok=True)
-    return made
+    """A PDF beside each SVG in ``folder`` (the report's plots and drawings), the same drawing
+    (layz.figures.pdf)."""
+    from layz import figures
+
+    return [p for p in (figures.pdf(svg) for svg in sorted(folder.glob("*.svg"))) if p]
 
 
 _TEX = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}

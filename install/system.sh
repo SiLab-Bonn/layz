@@ -92,6 +92,7 @@ case "$family" in
         group "FastCap2's build: GoogleTest, Python headers" libgtest-dev python3-dev
         group "Rust (gdscheck)" cargo
         group "ParaView" paraview python3-paraview   # pvpython is in python3-paraview (only recommended)
+        group "rsvg-convert (the figures' PDFs)" librsvg2-bin
         if [ "$family" = ubuntu ]; then
             u="$(. /etc/os-release && echo "${VERSION_ID%%.*}")"
             klayout_official "https://www.klayout.org/downloads/Ubuntu-$u/klayout_${KLAYOUT}-1_amd64.deb" as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
@@ -116,6 +117,7 @@ case "$family" in
         group "build tools" "${tools[@]}"
         if dnf "${DNF_OPTS[@]}" list -q gtest-devel >/dev/null 2>&1; then group "FastCap2's build: GoogleTest, Python headers" gtest-devel python3-devel; else skip "FastCap2's GoogleTest: only in EPEL; FasterCap builds without it"; fi
         group "Rust (gdscheck)" cargo
+        group "rsvg-convert (the figures' PDFs)" librsvg2-tools
         # each user's install/paraview.sh unpacks ParaView's own build (EPEL has only 5.11): its libraries
         libs=()
         for l in $PARAVIEW_LIBS; do libs+=("$l()(64bit)"); done
@@ -134,6 +136,7 @@ case "$family" in
         group "Rust (gdscheck)" cargo
         group "ParaView" paraview
         group "KLayout" klayout
+        group "rsvg-convert (the figures' PDFs)" librsvg2-tools
         ;;
     arch)
         group "Python" python python-pip
@@ -142,6 +145,7 @@ case "$family" in
         group "Rust (gdscheck)" rust
         group "ParaView" paraview
         group "KLayout" klayout
+        group "rsvg-convert (the figures' PDFs)" librsvg
         ;;
     macos)
         command -v brew >/dev/null || die "install Homebrew first: https://brew.sh"
@@ -150,6 +154,7 @@ case "$family" in
         xcode-select -p >/dev/null 2>&1 || xcode-select --install
         group "build tools" cmake libomp wxwidgets googletest
         group "Rust (gdscheck)" rust
+        group "rsvg-convert (the figures' PDFs)" librsvg
         # KLayout: klayout.org's build for this macOS (the ST builds, on the system's Ruby and Python)
         mac="$(sw_vers -productVersion | cut -d. -f1)"
         case "$mac" in

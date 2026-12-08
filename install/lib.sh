@@ -93,6 +93,7 @@ system_missing() {
         find_cblas >/dev/null || echo "BLAS headers (cblas.h)"
     fi
     command -v cargo >/dev/null || [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/cargo" ] || echo "Rust's cargo"
+    command -v rsvg-convert >/dev/null || echo "rsvg-convert (librsvg)"
     [ "$fam" = macos ] && { [ -d /Applications/KiCad/KiCad.app ] || echo "KiCad 10 (Homebrew's cask)"; }   # Linux: kicad.sh, per user
     case "$fam" in
         rhel) [ -z "$(paraview_libs_missing)" ] || echo "the libraries of ParaView's own build ($(paraview_libs_missing | tr '\n' ' '))" ;;

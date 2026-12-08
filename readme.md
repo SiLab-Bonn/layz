@@ -230,10 +230,10 @@ or a `Figure` of panels), written three times by `layz.figures.write`:
 ```
 eye__D1.json     the spec itself: the run's report draws it
 eye__D1.svg      for a page (layz.visual.svg)
-eye__D1.pdf      for print (layz.visual.mpl)
+eye__D1.pdf      the same drawing, the SVG printed in its light colours (rsvg-convert)
 ```
 
-Both drawings have one look (a box frame, ticks inward, no grid, GNOME's Adwaita colours). A
+The drawing has one look (a box frame, ticks inward, no grid, GNOME's Adwaita colours). A
 spec's values are in base SI units, the unit ending the label (`"Time (s)"`): the drawing picks
 the prefix (ns, mV). A new plot builds its spec and writes it the same way:
 

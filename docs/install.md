@@ -10,6 +10,7 @@ Python's own `venv` and `pip`. It also uses tools that are not on PyPI:
 | gdscheck | `drc` | `install/gdscheck.sh` |
 | ParaView (optional) | looking at field results in 3-D (layz/field/paraview, with pvpython) | `install/paraview.sh` |
 | KLayout | viewing GDS, DRC and LVS results | [klayout.de/build.html](https://www.klayout.de/build.html) |
+| rsvg-convert (librsvg) | the figures' PDFs: each SVG printed | `sudo install/system.sh` |
 | HyperLynx (licensed, run by hand) | DC drop, SI and S-parameters in its GUI; layz reads what it saves | Siemens |
 
 ## Installing

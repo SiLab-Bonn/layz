@@ -910,11 +910,12 @@ def test_a_kicad_schematic_drawn_with_its_nets(tmp_path):
 def test_report_exports():
     """A report's figures for print (light colours, no CSS variables, no pin labels) and its tables
     as LaTeX (special characters escaped, a failing row bold, pass hidden)."""
+    from layz import figures
     from layz.report import export
     from layz.visual.table import Table
 
     svg = '<svg><style>:root { --ink: light-dark(#111, #eee); --m: var(--ink); }</style><path fill="var(--m)"/><g class="pin net-A"><circle class="dot"/><text>A</text></g></svg>'
-    out = export.printable(svg)
+    out = figures.printable(svg)
     assert "light-dark" not in out and "var(" not in out and 'fill="#111"' in out and "pin" not in out
     tex = export.latex(Table(["net", "drop_mV", "pass"], [{"net": "/3V_1", "drop_mV": 284.0, "pass": True}, {"net": "GND_1 & 2%", "drop_mV": 1.5, "pass": False}], "DC drop"))
     assert tex.startswith("% DC drop\n\\begin{tabular}{lr}") and "/3V\\_1 & 284" in tex and "\\textbf{GND\\_1 \\& 2\\%} & \\textbf{1.5}" in tex and "pass" not in tex
