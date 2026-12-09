@@ -1,0 +1,592 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="https://github.com/nturley/netlistsvg" width="900" height="820">
+<!-- Experimental Circuitikz-style netlistsvg skin for FRIDA. -->
+<s:properties>
+  <s:layoutEngine org.eclipse.elk.layered.spacing.nodeNodeBetweenLayers="35" org.eclipse.elk.spacing.nodeNode="35" org.eclipse.elk.layered.layering.strategy="LONGEST_PATH"/>
+  <s:low_priority_alias val="$dff"/>
+</s:properties>
+<style>
+svg { stroke: #000; fill: none; stroke-width: 1.1; stroke-linecap: square; stroke-linejoin: miter; }
+text { fill: #000; stroke: none; font: 10px serif; }
+.nodelabel { text-anchor: middle; }
+.inputPortLabel { text-anchor: end; }
+.gatebubble { fill: white; }
+.splitjoinBody { fill: #000; }
+</style>
+<g s:type="and" s:width="44" s:height="30" transform="translate(25,40)">
+  <s:alias val="$and"/>
+  <s:alias val="$logic_and"/>
+  <s:alias val="$_AND_"/>
+  <text x="22" y="-5" class="nodelabel $cell_id" s:attribute="ref">and</text>
+  <path d="M0,10 H9" class="connect $cell_id"/>
+  <path d="M0,20 H9" class="connect $cell_id"/>
+  <path d="M9,2 H20.18 C32,2 35,10 35,15 C35,20 32,28 20.18,28 H9 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,15 H44" class="connect $cell_id"/>
+  <g s:x="0" s:y="10" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="20" s:pid="B" s:position="left"/>
+  <g s:x="44" s:y="15" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="nand" s:width="48" s:height="30" transform="translate(140,40)">
+  <s:alias val="$nand"/>
+  <s:alias val="$logic_nand"/>
+  <s:alias val="$_NAND_"/>
+  <s:alias val="$_ANDNOT_"/>
+  <text x="24" y="-5" class="nodelabel $cell_id" s:attribute="ref">nand</text>
+  <path d="M0,10 H9" class="connect $cell_id"/>
+  <path d="M0,20 H9" class="connect $cell_id"/>
+  <path d="M9,2 H20.18 C32,2 35,10 35,15 C35,20 32,28 20.18,28 H9 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="41" cy="15" r="3" class="gatebubble $cell_id"/>
+  <path d="M35,15 H38 M44,15 H48" class="connect $cell_id"/>
+  <g s:x="0" s:y="10" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="20" s:pid="B" s:position="left"/>
+  <g s:x="48" s:y="15" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="or" s:width="44" s:height="30" transform="translate(255,40)">
+  <s:alias val="$or"/>
+  <s:alias val="$logic_or"/>
+  <s:alias val="$_OR_"/>
+  <text x="22" y="-5" class="nodelabel $cell_id" s:attribute="ref">or</text>
+  <path d="M0,10 H17" class="connect $cell_id"/>
+  <path d="M0,20 H17" class="connect $cell_id"/>
+  <path d="M9,2 C18.88,2 29,5 35,15 C29,25 18.88,28 9,28 Q16.9,15 9,2 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,15 H44" class="connect $cell_id"/>
+  <g s:x="0" s:y="10" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="20" s:pid="B" s:position="left"/>
+  <g s:x="44" s:y="15" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="reduce_nor" s:width="48" s:height="30" transform="translate(370,40)">
+  <s:alias val="$nor"/>
+  <s:alias val="$reduce_nor"/>
+  <s:alias val="$_NOR_"/>
+  <s:alias val="$_ORNOT_"/>
+  <text x="24" y="-5" class="nodelabel $cell_id" s:attribute="ref">reduce_nor</text>
+  <path d="M0,10 H17" class="connect $cell_id"/>
+  <path d="M0,20 H17" class="connect $cell_id"/>
+  <path d="M9,2 C18.88,2 29,5 35,15 C29,25 18.88,28 9,28 Q16.9,15 9,2 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="41" cy="15" r="3" class="gatebubble $cell_id"/>
+  <path d="M35,15 H38 M44,15 H48" class="connect $cell_id"/>
+  <g s:x="0" s:y="10" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="20" s:pid="B" s:position="left"/>
+  <g s:x="48" s:y="15" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="reduce_xor" s:width="44" s:height="30" transform="translate(485,40)">
+  <s:alias val="$xor"/>
+  <s:alias val="$reduce_xor"/>
+  <s:alias val="$_XOR_"/>
+  <text x="22" y="-5" class="nodelabel $cell_id" s:attribute="ref">reduce_xor</text>
+  <path d="M0,10 H8" class="connect $cell_id"/>
+  <path d="M0,20 H8" class="connect $cell_id"/>
+  <path d="M9,2 C18.88,2 29,5 35,15 C29,25 18.88,28 9,28 Q16.9,15 9,2 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M6,2 Q13.9,15 6,28" class="symbol $cell_id"/>
+  <path d="M35,15 H44" class="connect $cell_id"/>
+  <g s:x="0" s:y="10" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="20" s:pid="B" s:position="left"/>
+  <g s:x="44" s:y="15" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="reduce_nxor" s:width="48" s:height="30" transform="translate(600,40)">
+  <s:alias val="$xnor"/>
+  <s:alias val="$reduce_xnor"/>
+  <s:alias val="$_XNOR_"/>
+  <text x="24" y="-5" class="nodelabel $cell_id" s:attribute="ref">reduce_nxor</text>
+  <path d="M0,10 H8" class="connect $cell_id"/>
+  <path d="M0,20 H8" class="connect $cell_id"/>
+  <path d="M9,2 C18.88,2 29,5 35,15 C29,25 18.88,28 9,28 Q16.9,15 9,2 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M6,2 Q13.9,15 6,28" class="symbol $cell_id"/>
+  <circle cx="41" cy="15" r="3" class="gatebubble $cell_id"/>
+  <path d="M35,15 H38 M44,15 H48" class="connect $cell_id"/>
+  <g s:x="0" s:y="10" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="20" s:pid="B" s:position="left"/>
+  <g s:x="48" s:y="15" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="and3" s:width="44" s:height="36" transform="translate(715,40)">
+  <s:alias val="and3"/>
+  <text x="22" y="-5" class="nodelabel $cell_id" s:attribute="ref">and3</text>
+  <path d="M0,9 H9" class="connect $cell_id"/>
+  <path d="M0,18 H9" class="connect $cell_id"/>
+  <path d="M0,27 H9" class="connect $cell_id"/>
+  <path d="M9,2 H20.18 C32,2 35,13 35,18 C35,23 32,34 20.18,34 H9 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,18 H44" class="connect $cell_id"/>
+  <g s:x="0" s:y="9" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="18" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="27" s:pid="C" s:position="left"/>
+  <g s:x="44" s:y="18" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="nand3" s:width="48" s:height="36" transform="translate(25,130)">
+  <s:alias val="nand3"/>
+  <text x="24" y="-5" class="nodelabel $cell_id" s:attribute="ref">nand3</text>
+  <path d="M0,9 H9" class="connect $cell_id"/>
+  <path d="M0,18 H9" class="connect $cell_id"/>
+  <path d="M0,27 H9" class="connect $cell_id"/>
+  <path d="M9,2 H20.18 C32,2 35,13 35,18 C35,23 32,34 20.18,34 H9 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="41" cy="18" r="3" class="gatebubble $cell_id"/>
+  <path d="M35,18 H38 M44,18 H48" class="connect $cell_id"/>
+  <g s:x="0" s:y="9" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="18" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="27" s:pid="C" s:position="left"/>
+  <g s:x="48" s:y="18" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="or3" s:width="44" s:height="36" transform="translate(140,130)">
+  <s:alias val="or3"/>
+  <text x="22" y="-5" class="nodelabel $cell_id" s:attribute="ref">or3</text>
+  <path d="M0,9 H17" class="connect $cell_id"/>
+  <path d="M0,18 H17" class="connect $cell_id"/>
+  <path d="M0,27 H17" class="connect $cell_id"/>
+  <path d="M9,2 C18.88,2 29,5 35,18 C29,31 18.88,34 9,34 Q16.9,18 9,2 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,18 H44" class="connect $cell_id"/>
+  <g s:x="0" s:y="9" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="18" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="27" s:pid="C" s:position="left"/>
+  <g s:x="44" s:y="18" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="nor3" s:width="48" s:height="36" transform="translate(255,130)">
+  <s:alias val="nor3"/>
+  <text x="24" y="-5" class="nodelabel $cell_id" s:attribute="ref">nor3</text>
+  <path d="M0,9 H17" class="connect $cell_id"/>
+  <path d="M0,18 H17" class="connect $cell_id"/>
+  <path d="M0,27 H17" class="connect $cell_id"/>
+  <path d="M9,2 C18.88,2 29,5 35,18 C29,31 18.88,34 9,34 Q16.9,18 9,2 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="41" cy="18" r="3" class="gatebubble $cell_id"/>
+  <path d="M35,18 H38 M44,18 H48" class="connect $cell_id"/>
+  <g s:x="0" s:y="9" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="18" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="27" s:pid="C" s:position="left"/>
+  <g s:x="48" s:y="18" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="and4" s:width="44" s:height="48" transform="translate(370,130)">
+  <s:alias val="and4"/>
+  <text x="22" y="-5" class="nodelabel $cell_id" s:attribute="ref">and4</text>
+  <path d="M0,9.6 H9" class="connect $cell_id"/>
+  <path d="M0,19.2 H9" class="connect $cell_id"/>
+  <path d="M0,28.8 H9" class="connect $cell_id"/>
+  <path d="M0,38.4 H9" class="connect $cell_id"/>
+  <path d="M9,2 H20.18 C32,2 35,19 35,24 C35,29 32,46 20.18,46 H9 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,24 H44" class="connect $cell_id"/>
+  <g s:x="0" s:y="9.6" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="19.2" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="28.8" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="38.4" s:pid="D" s:position="left"/>
+  <g s:x="44" s:y="24" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="nand4" s:width="48" s:height="48" transform="translate(485,130)">
+  <s:alias val="nand4"/>
+  <text x="24" y="-5" class="nodelabel $cell_id" s:attribute="ref">nand4</text>
+  <path d="M0,9.6 H9" class="connect $cell_id"/>
+  <path d="M0,19.2 H9" class="connect $cell_id"/>
+  <path d="M0,28.8 H9" class="connect $cell_id"/>
+  <path d="M0,38.4 H9" class="connect $cell_id"/>
+  <path d="M9,2 H20.18 C32,2 35,19 35,24 C35,29 32,46 20.18,46 H9 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="41" cy="24" r="3" class="gatebubble $cell_id"/>
+  <path d="M35,24 H38 M44,24 H48" class="connect $cell_id"/>
+  <g s:x="0" s:y="9.6" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="19.2" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="28.8" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="38.4" s:pid="D" s:position="left"/>
+  <g s:x="48" s:y="24" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="or4" s:width="44" s:height="48" transform="translate(600,130)">
+  <s:alias val="or4"/>
+  <text x="22" y="-5" class="nodelabel $cell_id" s:attribute="ref">or4</text>
+  <path d="M0,9.6 H17" class="connect $cell_id"/>
+  <path d="M0,19.2 H17" class="connect $cell_id"/>
+  <path d="M0,28.8 H17" class="connect $cell_id"/>
+  <path d="M0,38.4 H17" class="connect $cell_id"/>
+  <path d="M9,2 C18.88,2 29,5 35,24 C29,43 18.88,46 9,46 Q16.9,24 9,2 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,24 H44" class="connect $cell_id"/>
+  <g s:x="0" s:y="9.6" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="19.2" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="28.8" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="38.4" s:pid="D" s:position="left"/>
+  <g s:x="44" s:y="24" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="nor4" s:width="48" s:height="48" transform="translate(715,130)">
+  <s:alias val="nor4"/>
+  <text x="24" y="-5" class="nodelabel $cell_id" s:attribute="ref">nor4</text>
+  <path d="M0,9.6 H17" class="connect $cell_id"/>
+  <path d="M0,19.2 H17" class="connect $cell_id"/>
+  <path d="M0,28.8 H17" class="connect $cell_id"/>
+  <path d="M0,38.4 H17" class="connect $cell_id"/>
+  <path d="M9,2 C18.88,2 29,5 35,24 C29,43 18.88,46 9,46 Q16.9,24 9,2 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="41" cy="24" r="3" class="gatebubble $cell_id"/>
+  <path d="M35,24 H38 M44,24 H48" class="connect $cell_id"/>
+  <g s:x="0" s:y="9.6" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="19.2" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="28.8" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="38.4" s:pid="D" s:position="left"/>
+  <g s:x="48" s:y="24" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="reduce_or" s:width="44" s:height="30" transform="translate(825,40)">
+  <s:alias val="$reduce_or"/>
+  <s:alias val="$reduce_bool"/>
+  <text x="22" y="-5" class="nodelabel $cell_id" s:attribute="ref">reduce_or</text>
+  <path d="M0,15 H17" class="connect $cell_id"/>
+  <path d="M9,2 C18.88,2 29,5 35,15 C29,25 18.88,28 9,28 Q16.9,15 9,2 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,15 H44" class="connect $cell_id"/>
+  <g s:x="0" s:y="15" s:pid="A" s:position="left"/>
+  <g s:x="44" s:y="15" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="buf" s:width="38" s:height="30" transform="translate(25,235)">
+  <s:alias val="$_BUF_"/>
+  <text x="19" y="-5" class="nodelabel $cell_id" s:attribute="ref">buf</text>
+  <path d="M0,15 H8" class="connect $cell_id"/>
+  <path d="M8,2 L30,15 L8,28 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M30,15 H38" class="connect $cell_id"/>
+  <g s:x="0" s:y="15" s:pid="A" s:position="left"/>
+  <g s:x="38" s:y="15" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="not" s:width="42" s:height="30" transform="translate(140,235)">
+  <s:alias val="$_NOT_"/>
+  <s:alias val="$not"/>
+  <s:alias val="$logic_not"/>
+  <text x="21" y="-5" class="nodelabel $cell_id" s:attribute="ref">not</text>
+  <path d="M0,15 H8" class="connect $cell_id"/>
+  <path d="M8,2 L30,15 L8,28 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="33" cy="15" r="3" class="gatebubble $cell_id"/>
+  <path d="M36,15 H42" class="connect $cell_id"/>
+  <g s:x="0" s:y="15" s:pid="A" s:position="left"/>
+  <g s:x="42" s:y="15" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="mux" s:width="42" s:height="42" transform="translate(255,235)">
+  <s:alias val="$pmux"/>
+  <s:alias val="$mux"/>
+  <s:alias val="$_MUX_"/>
+  <text x="21" y="-5" class="nodelabel $cell_id" s:attribute="ref">mux</text>
+  <path d="M0,12 H8 M0,30 H8 M20,35.6923 V42" class="connect $cell_id"/>
+  <path d="M6,2 L32,10 V32 L6,40 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M32,21 H42" class="connect $cell_id"/>
+  <text x="18" y="24" class="nodelabel $cell_id">MUX</text>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="20" s:y="42" s:pid="S" s:position="bottom"/>
+  <g s:x="42" s:y="21" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="dff" s:width="46" s:height="44" transform="translate(370,235)">
+  <s:alias val="$dff"/>
+  <s:alias val="$_DFF_"/>
+  <s:alias val="$_DFF_P_"/>
+  <text x="23" y="-5" class="nodelabel $cell_id" s:attribute="ref">dff</text>
+  <rect x="6" y="2" width="32" height="40" class="symbol $cell_id" fill="white"/>
+  <path d="M0,11 H6 M0,33 H6 M38,11 H46 M6,29 L12,33 L6,37" class="connect $cell_id"/>
+  <text x="15" y="15">D</text><text x="31" y="15">Q</text>
+  <g s:x="0" s:y="11" s:pid="D" s:position="left"/>
+  <g s:x="0" s:y="33" s:pid="CLK" s:position="left"/>
+  <g s:x="0" s:y="33" s:pid="C" s:position="left"/>
+  <g s:x="46" s:y="11" s:pid="Q" s:position="right"/>
+</g>
+<g s:type="add" s:width="50" s:height="44" transform="translate(450,235)">
+  <s:alias val="$add"/>
+  <text x="25" y="-5" class="nodelabel $cell_id" s:attribute="ref">add</text>
+  <path d="M0,12 H14 M0,32 H14 M40,22 H50" class="connect $cell_id"/>
+  <circle cx="25" cy="22" r="15" class="symbol $cell_id" fill="white"/>
+  <path d="M19,22 H31 M25,16 V28" class="symbol $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="32" s:pid="B" s:position="left"/>
+  <g s:x="50" s:y="22" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="sdffe" s:width="78" s:height="78" transform="translate(535,235)">
+  <s:alias val="$sdffe"/>
+  <s:alias val="$sdffce"/>
+  <text x="39" y="-5" class="nodelabel $cell_id" s:attribute="ref">sdffe</text>
+  <rect x="8" y="2" width="60" height="74" class="symbol $cell_id" fill="white"/>
+  <path d="M0,12 H8 M0,30 H8 M0,48 H8 M0,66 H8 M68,12 H78 M8,61 L14,66 L8,71" class="connect $cell_id"/>
+  <text x="14" y="16">D</text><text x="62" y="16" text-anchor="end">Q</text>
+  <text x="14" y="34">EN</text><text x="14" y="52">SRST</text>
+  <text x="20" y="70">CLK</text>
+  <g s:x="0" s:y="12" s:pid="D" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="EN" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="SRST" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="CLK" s:position="left"/>
+  <g s:x="78" s:y="12" s:pid="Q" s:position="right"/>
+</g>
+<g s:type="aoi21" s:width="88" s:height="60" transform="translate(25,325)">
+  <s:alias val="aoi21"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">aoi21</text>
+  <path d="M0,12 H11" class="connect $cell_id"/>
+  <path d="M0,30 H11" class="connect $cell_id"/>
+  <path d="M11,7 H21.32 C32,7 35,16 35,21 C35,26 32,35 21.32,35 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V20 H58" class="connect $cell_id"/>
+  <path d="M0,48 H38 V40 H58" class="connect $cell_id"/>
+  <path d="M48,12 C57.5,12 67,15 73,30 C67,45 57.5,48 48,48 Q55.75,30 48,12 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="30" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,30 H76 M82,30 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="88" s:y="30" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="aoi22" s:width="88" s:height="78" transform="translate(170,325)">
+  <s:alias val="aoi22"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">aoi22</text>
+  <path d="M0,12 H11" class="connect $cell_id"/>
+  <path d="M0,30 H11" class="connect $cell_id"/>
+  <path d="M11,7 H21.32 C32,7 35,16 35,21 C35,26 32,35 21.32,35 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V26 H58" class="connect $cell_id"/>
+  <path d="M0,48 H11" class="connect $cell_id"/>
+  <path d="M0,66 H11" class="connect $cell_id"/>
+  <path d="M11,43 H21.32 C32,43 35,52 35,57 C35,62 32,71 21.32,71 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,57 H43 V52 H58" class="connect $cell_id"/>
+  <path d="M48,18 C57.5,18 67,21 73,39 C67,57 57.5,60 48,60 Q55.75,39 48,18 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="39" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,39 H76 M82,39 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="88" s:y="39" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="aoi211" s:width="88" s:height="78" transform="translate(315,325)">
+  <s:alias val="aoi211"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">aoi211</text>
+  <path d="M0,12 H11" class="connect $cell_id"/>
+  <path d="M0,30 H11" class="connect $cell_id"/>
+  <path d="M11,7 H21.32 C32,7 35,16 35,21 C35,26 32,35 21.32,35 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V19.5 H58" class="connect $cell_id"/>
+  <path d="M0,48 H38 V39 H58" class="connect $cell_id"/>
+  <path d="M0,66 H38 V58.5 H58" class="connect $cell_id"/>
+  <path d="M48,11.5 C57.5,11.5 67,14.5 73,39 C67,63.5 57.5,66.5 48,66.5 Q55.75,39 48,11.5 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="39" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,39 H76 M82,39 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="88" s:y="39" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="aoi221" s:width="88" s:height="96" transform="translate(460,325)">
+  <s:alias val="aoi221"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">aoi221</text>
+  <path d="M0,12 H11" class="connect $cell_id"/>
+  <path d="M0,30 H11" class="connect $cell_id"/>
+  <path d="M11,7 H21.32 C32,7 35,16 35,21 C35,26 32,35 21.32,35 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V24 H58" class="connect $cell_id"/>
+  <path d="M0,48 H11" class="connect $cell_id"/>
+  <path d="M0,66 H11" class="connect $cell_id"/>
+  <path d="M11,43 H21.32 C32,43 35,52 35,57 C35,62 32,71 21.32,71 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,57 H43 V48 H58" class="connect $cell_id"/>
+  <path d="M0,84 H38 V72 H58" class="connect $cell_id"/>
+  <path d="M48,16 C57.5,16 67,19 73,48 C67,77 57.5,80 48,80 Q55.75,48 48,16 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="48" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,48 H76 M82,48 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="0" s:y="84" s:pid="E" s:position="left"/>
+  <g s:x="88" s:y="48" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="aoi222" s:width="88" s:height="114" transform="translate(605,325)">
+  <s:alias val="aoi222"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">aoi222</text>
+  <path d="M0,12 H11" class="connect $cell_id"/>
+  <path d="M0,30 H11" class="connect $cell_id"/>
+  <path d="M11,7 H21.32 C32,7 35,16 35,21 C35,26 32,35 21.32,35 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V28.5 H58" class="connect $cell_id"/>
+  <path d="M0,48 H11" class="connect $cell_id"/>
+  <path d="M0,66 H11" class="connect $cell_id"/>
+  <path d="M11,43 H21.32 C32,43 35,52 35,57 C35,62 32,71 21.32,71 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,57 H43 V57 H58" class="connect $cell_id"/>
+  <path d="M0,84 H11" class="connect $cell_id"/>
+  <path d="M0,102 H11" class="connect $cell_id"/>
+  <path d="M11,79 H21.32 C32,79 35,88 35,93 C35,98 32,107 21.32,107 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,93 H43 V85.5 H58" class="connect $cell_id"/>
+  <path d="M48,20.5 C57.5,20.5 67,23.5 73,57 C67,90.5 57.5,93.5 48,93.5 Q55.75,57 48,20.5 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="57" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,57 H76 M82,57 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="0" s:y="84" s:pid="E" s:position="left"/>
+  <g s:x="0" s:y="102" s:pid="F" s:position="left"/>
+  <g s:x="88" s:y="57" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="aoi33" s:width="88" s:height="114" transform="translate(750,325)">
+  <s:alias val="aoi33"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">aoi33</text>
+  <path d="M0,12 H11" class="connect $cell_id"/>
+  <path d="M0,30 H11" class="connect $cell_id"/>
+  <path d="M0,48 H11" class="connect $cell_id"/>
+  <path d="M11,9 H21.32 C32,9 35,25 35,30 C35,35 32,51 21.32,51 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,30 H43 V38 H58" class="connect $cell_id"/>
+  <path d="M0,66 H11" class="connect $cell_id"/>
+  <path d="M0,84 H11" class="connect $cell_id"/>
+  <path d="M0,102 H11" class="connect $cell_id"/>
+  <path d="M11,63 H21.32 C32,63 35,79 35,84 C35,89 32,105 21.32,105 H11 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,84 H43 V76 H58" class="connect $cell_id"/>
+  <path d="M48,30 C57.5,30 67,33 73,57 C67,81 57.5,84 48,84 Q55.75,57 48,30 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="57" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,57 H76 M82,57 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="0" s:y="84" s:pid="E" s:position="left"/>
+  <g s:x="0" s:y="102" s:pid="F" s:position="left"/>
+  <g s:x="88" s:y="57" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="oai21" s:width="88" s:height="60" transform="translate(25,500)">
+  <s:alias val="oai21"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">oai21</text>
+  <path d="M0,12 H20" class="connect $cell_id"/>
+  <path d="M0,30 H20" class="connect $cell_id"/>
+  <path d="M11,7 C20.12,7 29,10 35,21 C29,32 20.12,35 11,35 Q18.6,21 11,7 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V20 H58" class="connect $cell_id"/>
+  <path d="M0,48 H38 V40 H58" class="connect $cell_id"/>
+  <path d="M48,12 H58.75 C70,12 73,25 73,30 C73,35 70,48 58.75,48 H48 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="30" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,30 H76 M82,30 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="88" s:y="30" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="oai22" s:width="88" s:height="78" transform="translate(170,500)">
+  <s:alias val="oai22"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">oai22</text>
+  <path d="M0,12 H20" class="connect $cell_id"/>
+  <path d="M0,30 H20" class="connect $cell_id"/>
+  <path d="M11,7 C20.12,7 29,10 35,21 C29,32 20.12,35 11,35 Q18.6,21 11,7 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V26 H58" class="connect $cell_id"/>
+  <path d="M0,48 H20" class="connect $cell_id"/>
+  <path d="M0,66 H20" class="connect $cell_id"/>
+  <path d="M11,43 C20.12,43 29,46 35,57 C29,68 20.12,71 11,71 Q18.6,57 11,43 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,57 H43 V52 H58" class="connect $cell_id"/>
+  <path d="M48,18 H58.75 C70,18 73,34 73,39 C73,44 70,60 58.75,60 H48 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="39" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,39 H76 M82,39 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="88" s:y="39" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="oai211" s:width="88" s:height="78" transform="translate(315,500)">
+  <s:alias val="oai211"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">oai211</text>
+  <path d="M0,12 H20" class="connect $cell_id"/>
+  <path d="M0,30 H20" class="connect $cell_id"/>
+  <path d="M11,7 C20.12,7 29,10 35,21 C29,32 20.12,35 11,35 Q18.6,21 11,7 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V19.5 H58" class="connect $cell_id"/>
+  <path d="M0,48 H38 V39 H58" class="connect $cell_id"/>
+  <path d="M0,66 H38 V58.5 H58" class="connect $cell_id"/>
+  <path d="M48,11.5 H58.75 C70,11.5 73,34 73,39 C73,44 70,66.5 58.75,66.5 H48 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="39" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,39 H76 M82,39 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="88" s:y="39" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="oai221" s:width="88" s:height="96" transform="translate(460,500)">
+  <s:alias val="oai221"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">oai221</text>
+  <path d="M0,12 H20" class="connect $cell_id"/>
+  <path d="M0,30 H20" class="connect $cell_id"/>
+  <path d="M11,7 C20.12,7 29,10 35,21 C29,32 20.12,35 11,35 Q18.6,21 11,7 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V24 H58" class="connect $cell_id"/>
+  <path d="M0,48 H20" class="connect $cell_id"/>
+  <path d="M0,66 H20" class="connect $cell_id"/>
+  <path d="M11,43 C20.12,43 29,46 35,57 C29,68 20.12,71 11,71 Q18.6,57 11,43 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,57 H43 V48 H58" class="connect $cell_id"/>
+  <path d="M0,84 H38 V72 H58" class="connect $cell_id"/>
+  <path d="M48,16 H58.75 C70,16 73,43 73,48 C73,53 70,80 58.75,80 H48 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="48" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,48 H76 M82,48 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="0" s:y="84" s:pid="E" s:position="left"/>
+  <g s:x="88" s:y="48" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="oai222" s:width="88" s:height="114" transform="translate(605,500)">
+  <s:alias val="oai222"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">oai222</text>
+  <path d="M0,12 H20" class="connect $cell_id"/>
+  <path d="M0,30 H20" class="connect $cell_id"/>
+  <path d="M11,7 C20.12,7 29,10 35,21 C29,32 20.12,35 11,35 Q18.6,21 11,7 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,21 H43 V28.5 H58" class="connect $cell_id"/>
+  <path d="M0,48 H20" class="connect $cell_id"/>
+  <path d="M0,66 H20" class="connect $cell_id"/>
+  <path d="M11,43 C20.12,43 29,46 35,57 C29,68 20.12,71 11,71 Q18.6,57 11,43 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,57 H43 V57 H58" class="connect $cell_id"/>
+  <path d="M0,84 H20" class="connect $cell_id"/>
+  <path d="M0,102 H20" class="connect $cell_id"/>
+  <path d="M11,79 C20.12,79 29,82 35,93 C29,104 20.12,107 11,107 Q18.6,93 11,79 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,93 H43 V85.5 H58" class="connect $cell_id"/>
+  <path d="M48,20.5 H58.75 C70,20.5 73,52 73,57 C73,62 70,93.5 58.75,93.5 H48 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="57" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,57 H76 M82,57 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="0" s:y="84" s:pid="E" s:position="left"/>
+  <g s:x="0" s:y="102" s:pid="F" s:position="left"/>
+  <g s:x="88" s:y="57" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="oai33" s:width="88" s:height="114" transform="translate(750,500)">
+  <s:alias val="oai33"/>
+  <text x="44" y="-5" class="nodelabel $cell_id" s:attribute="ref">oai33</text>
+  <path d="M0,12 H20" class="connect $cell_id"/>
+  <path d="M0,30 H20" class="connect $cell_id"/>
+  <path d="M0,48 H20" class="connect $cell_id"/>
+  <path d="M11,9 C20.12,9 29,12 35,30 C29,48 20.12,51 11,51 Q18.6,30 11,9 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,30 H43 V38 H58" class="connect $cell_id"/>
+  <path d="M0,66 H20" class="connect $cell_id"/>
+  <path d="M0,84 H20" class="connect $cell_id"/>
+  <path d="M0,102 H20" class="connect $cell_id"/>
+  <path d="M11,63 C20.12,63 29,66 35,84 C29,102 20.12,105 11,105 Q18.6,84 11,63 Z" class="symbol $cell_id" fill="white"/>
+  <path d="M35,84 H43 V76 H58" class="connect $cell_id"/>
+  <path d="M48,30 H58.75 C70,30 73,52 73,57 C73,62 70,84 58.75,84 H48 Z" class="symbol $cell_id" fill="white"/>
+  <circle cx="79" cy="57" r="3" class="gatebubble $cell_id"/>
+  <path d="M73,57 H76 M82,57 H88" class="connect $cell_id"/>
+  <g s:x="0" s:y="12" s:pid="A" s:position="left"/>
+  <g s:x="0" s:y="30" s:pid="B" s:position="left"/>
+  <g s:x="0" s:y="48" s:pid="C" s:position="left"/>
+  <g s:x="0" s:y="66" s:pid="D" s:position="left"/>
+  <g s:x="0" s:y="84" s:pid="E" s:position="left"/>
+  <g s:x="0" s:y="102" s:pid="F" s:position="left"/>
+  <g s:x="88" s:y="57" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="inputExt" s:width="160" s:height="8" transform="translate(25,750)">
+  <s:alias val="$_inputExt_"/>
+  <path d="M144,0 H150 L156,4 L150,8 H144 Z M156,4 H160" class="symbol $cell_id" fill="white"/>
+  <text x="140" y="7" text-anchor="end" s:attribute="ref" class="$cell_id">net</text>
+  <g s:x="160" s:y="4" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="outputExt" s:width="160" s:height="8" transform="translate(100,750)">
+  <s:alias val="$_outputExt_"/>
+  <path d="M16,0 H10 L4,4 L10,8 H16 Z M0,4 H4" class="symbol $cell_id" fill="white"/>
+  <text x="20" y="7" text-anchor="start" s:attribute="ref" class="$cell_id">net</text>
+  <g s:x="0" s:y="4" s:pid="A" s:position="left"/>
+</g>
+<g s:type="constant" s:width="28" s:height="52" transform="translate(175,750)">
+  <s:alias val="$_constant_"/>
+  <path d="M4,18 H20 V30 H4 Z M20,24 H28" class="symbol $cell_id"/>
+  <text x="12" y="27" class="nodelabel $cell_id" s:attribute="ref">0</text>
+  <g s:x="28" s:y="24" s:pid="Y" s:position="right"/>
+</g>
+<g s:type="split" s:width="6" s:height="40" transform="translate(250,750)">
+  <rect width="6" height="40" class="splitjoinBody" s:generic="body"/>
+  <s:alias val="$_split_"/>
+  <g s:x="0" s:y="20" s:pid="in"/>
+  <g transform="translate(6,10)" s:x="6" s:y="10" s:pid="out0"><text x="5" y="-4">hi:lo</text></g>
+  <g transform="translate(6,30)" s:x="6" s:y="30" s:pid="out1"><text x="5" y="-4">hi:lo</text></g>
+</g>
+<g s:type="join" s:width="6" s:height="40" transform="translate(400,750)">
+  <rect width="6" height="40" class="splitjoinBody" s:generic="body"/>
+  <s:alias val="$_join_"/>
+  <g s:x="6" s:y="20" s:pid="out"/>
+  <g transform="translate(0,10)" s:x="0" s:y="10" s:pid="in0"><text x="-3" y="-4" class="inputPortLabel">hi:lo</text></g>
+  <g transform="translate(0,30)" s:x="0" s:y="30" s:pid="in1"><text x="-3" y="-4" class="inputPortLabel">hi:lo</text></g>
+</g>
+<g s:type="generic" s:width="240" s:height="42" transform="translate(520,750)">
+  <s:alias val="generic-bus"/>
+  <text x="120" y="-5" s:attribute="ref" class="nodelabel $cell_id">generic</text>
+  <rect x="6" y="0" width="228" height="42" s:generic="body" class="symbol $cell_id" fill="white"/>
+  <g transform="translate(240,10)" s:x="240" s:y="10" s:pid="out0"><path d="M-6,0.5 H1" class="connect $cell_id"/><text x="-10" y="3" text-anchor="end">out0</text></g>
+  <g transform="translate(240,32)" s:x="240" s:y="32" s:pid="out1"><path d="M-6,0.5 H1" class="connect $cell_id"/><text x="-10" y="3" text-anchor="end">out1</text></g>
+  <g transform="translate(0,10)" s:x="0" s:y="10" s:pid="in0"><path d="M0,0.5 H6" class="connect $cell_id"/><text x="10" y="3">in0</text></g>
+  <g transform="translate(0,32)" s:x="0" s:y="32" s:pid="in1"><path d="M0,0.5 H6" class="connect $cell_id"/><text x="10" y="3">in1</text></g>
+</g>
+</svg>

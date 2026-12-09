@@ -269,11 +269,11 @@ def _kicad(src: Path, folder: Path, kind: str) -> list[Drawing]:
 
 
 def _drawn(sch: Path, folder: Path) -> list[Drawing]:
-    """A KiCad schematic drawn here (layz.report.schematic: the page's colours, cropped to what it
+    """A KiCad schematic drawn here (layz.visual.schematic_kicad: the page's colours, cropped to what it
     draws, a net under the pointer lit here and its pads on the layout beside it), its sub-sheets
     after it; KiCad's own drawing of it where it cannot be read."""
     from layz import log
-    from layz.report import schematic
+    from layz.visual import schematic_kicad as schematic
 
     files, made = [sch], []
     for path in files:  # the sheet, then each sheet it holds, once
@@ -359,12 +359,13 @@ def _tables(out: Path) -> list[tuple[str, Table]]:
 def _figures(out: Path) -> list:
     """A step's figures (the specs layz.figures wrote into its folder), those of one kind together
     (eye__D1, eye__D2, ...), kinds and pairs in the order the step made them."""
-    specs = [f for f in _files(out, ".json") if (f.parent / (f.name[:-5] + ".svg")).is_file() and figures.is_spec(f)] if out.is_dir() else []
-    kinds = list(dict.fromkeys(f.name[:-5].split("__")[0] for f in specs))
+    cut = len(figures.SPEC)  # a spec's name without its suffix: its drawing's stem
+    specs = [f for f in _files(out, figures.SPEC) if (f.parent / (f.name[:-cut] + ".svg")).is_file() and figures.is_spec(f)] if out.is_dir() else []
+    kinds = list(dict.fromkeys(f.name[:-cut].split("__")[0] for f in specs))
     found, names = [], set()
-    natural = lambda f: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", f.name[:-5].partition("__")[2])]
-    for f in (f for kind in kinds for f in sorted((f for f in specs if f.name[:-5].split("__")[0] == kind), key=natural)):
-        if f.name[:-5].split("__")[0] in LEFT_OUT:
+    natural = lambda f: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", f.name[:-cut].partition("__")[2])]
+    for f in (f for kind in kinds for f in sorted((f for f in specs if f.name[:-cut].split("__")[0] == kind), key=natural)):
+        if f.name[:-cut].split("__")[0] in LEFT_OUT:
             continue
         spec = figures.read(f)
         if spec.name in names:  # one name in two of the step's folders: told apart by its folder

@@ -7,8 +7,9 @@
 The digital skin draws blocks, with bus widths and 0/1 tie symbols added after netlistsvg (it drops
 both). The analog skin normalizes MOS cells (any PDK's MOS models, flow/circuit/mos_models.py)
 to transistor symbols, omits bulk terminals, and moves an input that drives a single gate beside it.
-The skins live with the documentation, in ``docs/images/netlistsvg``. For transistor netlists in
-SPICE, laid out by signal-flow stage and symmetry, see ``flow/visual/schematic.py``.
+The skins live beside the drawing code, in ``flow/visual/skins`` (made by
+``docs/images/netlistsvg/generate_circuitikz_skins.py``). For transistor netlists in
+SPICE, laid out by signal-flow stage and symmetry, see ``flow/visual/schematic_spice.py``.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SKINS = ROOT / "docs/images/netlistsvg"
+SKINS = Path(__file__).resolve().parent / "skins"  # netlistsvg's skins, beside the drawing code
 DIGITAL_SKIN = SKINS / "style.svg"
 ANALOG_SKIN = SKINS / "circuitikz_analog.svg"
 NETLISTSVG = "netlistsvg@1.0.2"

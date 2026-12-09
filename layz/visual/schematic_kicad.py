@@ -1,6 +1,6 @@
 """A KiCad schematic (.kicad_sch) drawn as the report's own SVG, without KiCad: its symbols (each
 library symbol's shapes and pins, placed by its position, rotation and mirror), wires, junctions,
-labels, no-connect marks and texts, in the page's colours (layz.visual.palette's CSS variables:
+labels, no-connect marks and texts, in the page's colours (``palette``'s CSS variables:
 light or dark with the page), cropped to what it draws.
 
 Every wire, junction, label and pin is classed by its net (``n-<net>``), the nets found as KiCad
@@ -10,7 +10,7 @@ them is under the pointer its whole net is lit; and the layout of the same repor
 pads labelled with that net's name (``links``: the layout's pins carry ``net-<name>``), and a pad
 under the pointer lights its net here. No script: CSS alone.
 
-    from layz.report import schematic
+    from flow.visual import schematic_kicad as schematic
     sheet = schematic.read(Path("board.kicad_sch"))
     svg = schematic.svg(sheet)          # for a page (its rules inside)
     sheet.nets                          # {net: [(reference, pin number), ...]}
@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
 
-from layz.visual import pick
+from . import pick
 
 Point = tuple[float, float]
 PX_PER_MM = 4.0  # a drawing's own size (its "full size"): an A2 sheet some 2400 px wide
@@ -71,7 +71,10 @@ def _hidden(node: list) -> bool:
     if any(child == "hide" for child in node[1:]) or any(len(h) > 1 and h[1] == "yes" for h in _all(node, "hide")):
         return True
     effects = _one(node, "effects")
-    return bool(effects) and (any(child == "hide" for child in effects[1:]) or any(len(h) > 1 and h[1] == "yes" for h in _all(effects, "hide")))
+    return bool(effects) and (
+        any(child == "hide" for child in effects[1:])
+        or any(len(h) > 1 and h[1] == "yes" for h in _all(effects, "hide"))
+    )
 
 
 # ------------------------------------------------------------------------------------- the sheet
@@ -157,7 +160,16 @@ def _symbol(node: list) -> Symbol:
             elif child[0] == "pin":
                 at = _one(child, "at")
                 name, number = _one(child, "name"), _one(child, "number")
-                made.pins.setdefault(unit, []).append(Pin((float(at[1]), float(at[2])), float(at[3]) if len(at) > 3 else 0.0, float(_one(child, "length")[1]) if _one(child, "length") else 2.54, str(name[1]) if name else "", str(number[1]) if number else "", _hidden(child)))
+                made.pins.setdefault(unit, []).append(
+                    Pin(
+                        (float(at[1]), float(at[2])),
+                        float(at[3]) if len(at) > 3 else 0.0,
+                        float(_one(child, "length")[1]) if _one(child, "length") else 2.54,
+                        str(name[1]) if name else "",
+                        str(number[1]) if number else "",
+                        _hidden(child),
+                    )
+                )
     return made
 
 
@@ -181,17 +193,55 @@ def read(path: Path) -> Sheet:
             where = _one(prop, "at")
             effects = _one(prop, "effects")
             justify = _one(effects, "justify") if effects else None
-            fields.append((str(prop[2]), _xy(where), float(where[3]) if where and len(where) > 3 else 0.0, " ".join(str(j) for j in justify[1:]) if justify else ""))
+            fields.append(
+                (
+                    str(prop[2]),
+                    _xy(where),
+                    float(where[3]) if where and len(where) > 3 else 0.0,
+                    " ".join(str(j) for j in justify[1:]) if justify else "",
+                )
+            )
         mirror = _one(node, "mirror")
         unit = _one(node, "unit")
-        placed.append(Placed(str(lib_id[1]), str(props["Reference"][2]) if "Reference" in props else "", str(props["Value"][2]) if "Value" in props else "", int(unit[1]) if unit else 1, _xy(at), float(at[3]) if at and len(at) > 3 else 0.0, str(mirror[1]) if mirror else "", fields))
-    wires = [(_xy(pts[1]), _xy(pts[2])) for wire in _all(root, "wire") for pts in [_one(wire, "pts")] if pts and len(pts) >= 3]
+        placed.append(
+            Placed(
+                str(lib_id[1]),
+                str(props["Reference"][2]) if "Reference" in props else "",
+                str(props["Value"][2]) if "Value" in props else "",
+                int(unit[1]) if unit else 1,
+                _xy(at),
+                float(at[3]) if at and len(at) > 3 else 0.0,
+                str(mirror[1]) if mirror else "",
+                fields,
+            )
+        )
+    wires = [
+        (_xy(pts[1]), _xy(pts[2]))
+        for wire in _all(root, "wire")
+        for pts in [_one(wire, "pts")]
+        if pts and len(pts) >= 3
+    ]
     labels = []
     for kind in ("label", "global_label", "hierarchical_label"):
         for node in _all(root, kind):
             at = _one(node, "at")
             labels.append((str(node[1]), _xy(at), float(at[3]) if at and len(at) > 3 else 0.0, kind))
-    sheet = Sheet(library, placed, wires, [_xy(_one(node, "at")) for node in _all(root, "junction")], labels, [_xy(_one(node, "at")) for node in _all(root, "no_connect")], [(str(node[1]), _xy(_one(node, "at")), float(_one(node, "at")[3]) if _one(node, "at") and len(_one(node, "at")) > 3 else 0.0) for node in _all(root, "text")])
+    sheet = Sheet(
+        library,
+        placed,
+        wires,
+        [_xy(_one(node, "at")) for node in _all(root, "junction")],
+        labels,
+        [_xy(_one(node, "at")) for node in _all(root, "no_connect")],
+        [
+            (
+                str(node[1]),
+                _xy(_one(node, "at")),
+                float(_one(node, "at")[3]) if _one(node, "at") and len(_one(node, "at")) > 3 else 0.0,
+            )
+            for node in _all(root, "text")
+        ],
+    )
     connect(sheet)
     return sheet
 
@@ -272,7 +322,12 @@ def connect(sheet: Sheet) -> None:
         parent[find(a)] = find(b)
 
     pins = [(symbol, pin, end) for symbol in sheet.placed for pin, end, _ in pins_of(sheet, symbol)]
-    points = [p for wire in sheet.wires for p in wire] + sheet.junctions + [at for _, at, _, _ in sheet.labels] + [end for _, _, end in pins]
+    points = (
+        [p for wire in sheet.wires for p in wire]
+        + sheet.junctions
+        + [at for _, at, _, _ in sheet.labels]
+        + [end for _, _, end in pins]
+    )
     for a, b in sheet.wires:
         union(_key(a), _key(b))
     for p in points:
@@ -353,13 +408,24 @@ def _shape(node: list, symbol: Placed) -> str:
         return f'<path class="line" d="M{_n(a[0])} {_n(a[1])}Q{_n(2 * m[0] - (a[0] + b[0]) / 2)} {_n(2 * m[1] - (a[1] + b[1]) / 2)} {_n(b[0])} {_n(b[1])}"/>'
     if node[0] == "text" and not _hidden(node):
         at = _one(node, "at")
-        return _text(str(node[1]), place(symbol, _xy(at)), (float(at[3]) if at and len(at) > 3 else 0.0) + symbol.angle, 1.27, "middle", "t")
+        return _text(
+            str(node[1]),
+            place(symbol, _xy(at)),
+            (float(at[3]) if at and len(at) > 3 else 0.0) + symbol.angle,
+            1.27,
+            "middle",
+            "t",
+        )
     return ""
 
 
 def _bounds(sheet: Sheet) -> tuple[float, float, float, float]:
     """What the sheet draws: its wires, symbols' pins and places, labels and texts (mm)."""
-    pts = [p for wire in sheet.wires for p in wire] + [at for _, at, _, _ in sheet.labels] + [at for _, at, _ in sheet.texts]
+    pts = (
+        [p for wire in sheet.wires for p in wire]
+        + [at for _, at, _, _ in sheet.labels]
+        + [at for _, at, _ in sheet.texts]
+    )
     for symbol in sheet.placed:
         pts.append(symbol.at)
         pts += [p for _, end, inner in pins_of(sheet, symbol) for p in (end, inner)]
@@ -416,12 +482,25 @@ def svg(sheet: Sheet, *, standalone: bool = False) -> str:
             if pin.hidden:
                 continue
             name = net(sheet, end)
-            body.append(f'<line class="p{_classed(name)}" x1="{_n(end[0])}" y1="{_n(end[1])}" x2="{_n(inner[0])}" y2="{_n(inner[1])}"/>')
-            body.append(f'<line class="hit{_classed(name)}" x1="{_n(end[0])}" y1="{_n(end[1])}" x2="{_n(inner[0])}" y2="{_n(inner[1])}"><title>{escape(f"{symbol.reference}.{pin.number} {pin.name} · {name}")}</title></line>')
+            body.append(
+                f'<line class="p{_classed(name)}" x1="{_n(end[0])}" y1="{_n(end[1])}" x2="{_n(inner[0])}" y2="{_n(inner[1])}"/>'
+            )
+            body.append(
+                f'<line class="hit{_classed(name)}" x1="{_n(end[0])}" y1="{_n(end[1])}" x2="{_n(inner[0])}" y2="{_n(inner[1])}"><title>{escape(f"{symbol.reference}.{pin.number} {pin.name} · {name}")}</title></line>'
+            )
             horizontal = abs(end[1] - inner[1]) < 1e-6
             if lib.numbers and pin.number:
                 mid = ((end[0] + inner[0]) / 2, (end[1] + inner[1]) / 2 - (0.5 if horizontal else 0))
-                body.append(_text(pin.number, mid if horizontal else (mid[0] - 0.5, mid[1]), 0 if horizontal else 90, 0.9, "middle", f"pn{_classed(name)}"))
+                body.append(
+                    _text(
+                        pin.number,
+                        mid if horizontal else (mid[0] - 0.5, mid[1]),
+                        0 if horizontal else 90,
+                        0.9,
+                        "middle",
+                        f"pn{_classed(name)}",
+                    )
+                )
             if lib.names and pin.name and pin.name != "~":
                 dx, dy = inner[0] - end[0], inner[1] - end[1]
                 length = math.hypot(dx, dy) or 1.0
@@ -430,29 +509,46 @@ def svg(sheet: Sheet, *, standalone: bool = False) -> str:
                 body.append(_text(pin.name, beyond, 0 if horizontal else 90, 1.0, anchor, "pn"))
         for text, at, angle, justify in symbol.fields:
             anchor = "start" if "left" in justify else "end" if "right" in justify else "middle"
-            body.append(_text(text, at, angle + (90 if round(symbol.angle) % 180 == 90 else 0), 1.27, anchor, "v" if text == symbol.value else "r"))
+            body.append(
+                _text(
+                    text,
+                    at,
+                    angle + (90 if round(symbol.angle) % 180 == 90 else 0),
+                    1.27,
+                    anchor,
+                    "v" if text == symbol.value else "r",
+                )
+            )
         out.append(f'<g class="sym"><title>{escape(f"{symbol.reference} {symbol.value}")}</title>{"".join(body)}</g>')
     for a, b in sheet.wires:
         name = net(sheet, a)
         out.append(f'<line class="w{_classed(name)}" x1="{_n(a[0])}" y1="{_n(a[1])}" x2="{_n(b[0])}" y2="{_n(b[1])}"/>')
-        out.append(f'<line class="hit{_classed(name)}" x1="{_n(a[0])}" y1="{_n(a[1])}" x2="{_n(b[0])}" y2="{_n(b[1])}"><title>{escape(name)}</title></line>')
+        out.append(
+            f'<line class="hit{_classed(name)}" x1="{_n(a[0])}" y1="{_n(a[1])}" x2="{_n(b[0])}" y2="{_n(b[1])}"><title>{escape(name)}</title></line>'
+        )
     for at in sheet.junctions:
         out.append(f'<circle class="j{_classed(net(sheet, at))}" cx="{_n(at[0])}" cy="{_n(at[1])}" r=".45"/>')
     for at in sheet.no_connects:
         x, y = at
-        out.append(f'<path class="nc" d="M{_n(x - 0.6)} {_n(y - 0.6)}L{_n(x + 0.6)} {_n(y + 0.6)}M{_n(x - 0.6)} {_n(y + 0.6)}L{_n(x + 0.6)} {_n(y - 0.6)}"/>')
+        out.append(
+            f'<path class="nc" d="M{_n(x - 0.6)} {_n(y - 0.6)}L{_n(x + 0.6)} {_n(y + 0.6)}M{_n(x - 0.6)} {_n(y + 0.6)}L{_n(x + 0.6)} {_n(y - 0.6)}"/>'
+        )
     for text, at, angle, kind in sheet.labels:
         turn = round(angle) % 360
         anchor = "end" if turn in (180, 270) else "start"
         offset = {0: (0.4, -0.6), 180: (-0.4, -0.6), 90: (-0.6, -0.4), 270: (-0.6, 0.4)}.get(turn, (0.4, -0.6))
-        out.append(_text(text, (at[0] + offset[0], at[1] + offset[1]), angle, 1.27, anchor, f"l{_classed(net(sheet, at))}").replace("<text ", f'<text data-kind="{kind}" ', 1))
+        out.append(
+            _text(
+                text, (at[0] + offset[0], at[1] + offset[1]), angle, 1.27, anchor, f"l{_classed(net(sheet, at))}"
+            ).replace("<text ", f'<text data-kind="{kind}" ', 1)
+        )
     for text, at, angle in sheet.texts:
         out.append(_text(text, at, angle, 1.27, "start", "t"))
     names = sorted({name for name in sheet.net_of.values() if name})
     width, height = x1 - x0, y1 - y0
     colours = ""
     if standalone:
-        from layz.visual import palette
+        from . import palette
 
         colours = palette.css()
     return f'<svg class="sch" xmlns="http://www.w3.org/2000/svg" viewBox="{_n(x0)} {_n(y0)} {_n(width)} {_n(height)}" width="{_n(width * PX_PER_MM)}" height="{_n(height * PX_PER_MM)}" role="img" aria-label="schematic"><style>{colours}{css()}\n{links(names)}</style>{"".join(out)}</svg>'

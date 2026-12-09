@@ -1,11 +1,12 @@
 """A figure's notation, backend-neutral: what a plot shows (``Plot``: its curves over a shared x, a
 map under them, scattered points, outlines, notes, labelled lines and ranges, a second x axis) and
-how several share a figure (``Figure``: panels in a grid). Two renderers draw the notation alike, in
-one style (``flow.visual.style``): ``flow.visual.svg`` for a page (HTML and SVG, no script) and
-``flow.visual.mpl`` for print (PDF). A spec is data alone and reads back from its JSON.
+how several share a figure (``Figure``: panels in a grid). ``flow.visual.svg`` draws the notation
+in one style (``flow.visual.style``) for a page (HTML and SVG, no script); its PDF is that SVG
+printed (``flow.visual.pdf``), the same drawing. A spec is data alone, kept on disk as a Vega-Lite
+document (a timing diagram as WaveJSON) and read back from it (``flow.visual.vega``).
 
-Everything that draws lives in this folder (``flow/visual``): the notation and its two plot
-renderers, report pages and tables, layouts from above and as solids, a layout's cross-sections as
+Everything that draws lives in this folder (``flow/visual``): the notation, its SVG renderer and
+its printing, report pages and tables, layouts from above and as solids, a layout's cross-sections as
 3-D scenes rendered by Blender, schematics from netlists, and KLayout layer files. Its files import
 each other and nothing else of the flow or of a kit (a kit's devices reach a schematic as
 ``schematic.Devices``), so another project copies the folder. What a plot shows is defined beside
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -88,7 +89,10 @@ class Traces:
     intervals each): ``y`` a row of values to each trace on ``x``, drawn as thin lines ``width``
     px wide and ``opacity`` clear, so that where many run together they build up; each coloured by
     its ``weight`` (0 to 1: how common its path is) on ``ramp``, all one colour where there are no
-    weights; a colour bar titled ``label`` where it has one."""
+    weights; a colour bar titled ``label`` where it has one. Several sets of traces in one plot
+    (several nets' eyes overlaid, layz #12): ``group`` each trace's set, an index into ``groups``,
+    their names; each set then in a curve's colour of its own and named in the legend (the next
+    colours after the plot's curves and points), its weights and colour bar not drawn."""
 
     x: list[float]
     y: list[list[float]]
@@ -97,12 +101,23 @@ class Traces:
     width: float = 0.6
     opacity: float = 0.25
     label: str = ""
+    group: list[int] = field(default_factory=list)
+    groups: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if any(len(row) != len(self.x) for row in self.y):
             raise ValueError(f"traces on {len(self.x)} x hold rows of {sorted({len(row) for row in self.y})} values")
         if self.weight and len(self.weight) != len(self.y):
             raise ValueError(f"{len(self.y)} traces carry {len(self.weight)} weights")
+        if bool(self.group) != bool(self.groups) or (self.group and len(self.group) != len(self.y)):
+            raise ValueError(f"{len(self.y)} traces carry {len(self.group)} sets' indices of {len(self.groups)} sets")
+        if any(not 0 <= index < len(self.groups) for index in self.group):
+            raise ValueError(f"a trace's set is not one of the {len(self.groups)} sets {self.groups}")
+
+    @property
+    def barred(self) -> bool:
+        """Whether a colour bar shows the traces' weights: titled, and not drawn in their sets' colours."""
+        return bool(self.label) and not self.groups
 
 
 @dataclass(frozen=True)
@@ -123,7 +138,9 @@ class Points:
 @dataclass(frozen=True)
 class Shape:
     """An outline over a plot (``Plot.shapes``: an eye's mask, a conductor's section), its corners in
-    the axes' units, closed; dashed, or filled with the paper where it hides what lies under it."""
+    the axes' units, closed (or ``closed`` False: a line of its own x, a fit's Gaussian beside its
+    histogram); dashed, or filled with the paper where it hides what lies under it; in the ink, or
+    in the colour of the curve ``series`` names (the curve it belongs to)."""
 
     x: list[float]
     y: list[float]
@@ -132,6 +149,8 @@ class Shape:
     outline: bool = (
         False  # a board's copper under what is plotted on it: the metal filled in a quiet grey, under the points
     )
+    series: str = ""
+    closed: bool = True
 
 
 @dataclass(frozen=True)
@@ -153,11 +172,33 @@ class SecondAxis:
     offset: float = 0.0
 
 
+@dataclass(frozen=True)
+class RightAxis:
+    """A y axis along a plot's right (``Plot.y2``, matplotlib's twinx): curves of another quantity
+    over the plot's x on a scale of their own (an output resistance beside its current), with its
+    label (its unit SI-prefixed as the left's), log or linear, over a range it spans at least.
+    Its curves take the colours after the left's and join the legend; where each axis holds one
+    curve, each axis's label takes its curve's colour (and no legend repeats them). ``paired``:
+    each of its curves belongs to the left curve in its place (a drive's supply current beside its
+    output) and takes that curve's colour, dashed, with no legend entry of its own (its label says
+    "dashed")."""
+
+    label: str
+    series: dict[str, list[float]]
+    log: bool = False
+    range: tuple[float, float] | None = None
+    paired: bool = False
+
+    def __post_init__(self) -> None:
+        if self.paired and not self.series:
+            raise ValueError(f"{self.label}: a paired right axis holds curves")
+
+
 @dataclass
 class Plot:
-    """One plot, backend-neutral: each series' y over the shared x, drawn for a page
-    (``flow.visual.svg``) or for print (``flow.visual.mpl``), each with what it marks, shades or maps
-    alike. A record's plots are its condition sweeps."""
+    """One plot, backend-neutral: each series' y over the shared x, drawn as SVG for a page
+    (``flow.visual.svg``) and printed from it (``flow.visual.pdf``), with what it marks, shades or
+    maps. A record's plots are its condition sweeps."""
 
     name: str  # stable key, the same for every instance of a block
     title: str
@@ -209,113 +250,45 @@ class Plot:
     traces: Traces | None = None
     # the series drawn dashed (a reference beside what is measured), by their labels
     dashed: list[str] = field(default_factory=list)
+    # a series' spread, shaded in its colour under it: its low and high at each x (a median's 5 to
+    # 95 % of draws), by the series' label; None where a point has none
+    spreads: dict[str, tuple[list[float | None], list[float | None]]] = field(default_factory=dict)
     # points scattered over the axes, outlines and short texts on them
     points: list[Points] = field(default_factory=list)
     shapes: list[Shape] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
     # a second x axis along the top, linear in the first
     x2: SecondAxis | None = None
+    # a second y axis along the right, its own curves on their own scale (``RightAxis``)
+    y2: RightAxis | None = None
     # x and y to one scale (a board's map in mm: a square stays square)
     equal: bool = False
     # a board (or a chip) from above: drawn as a picture of it, the figure's full width, no frame,
     # ticks or axis labels, a scale bar under it (implies ``equal``)
     board: bool = False
 
+    def curves(self) -> list[str]:
+        """Its curves' labels: the left axis's, then the right's (``y2``)."""
+        return [*self.series, *(self.y2.series if self.y2 is not None else ())]
+
+    def hue(self, label: str) -> int:
+        """The colour a curve takes, counted from 0 (the palette's wrapping not applied): the
+        left's in order, the right's after them, or a paired right curve its left partner's."""
+        if label in self.series:
+            return list(self.series).index(label)
+        right = list(self.y2.series) if self.y2 is not None else []
+        if label not in right:
+            raise ValueError(f"{self.name}: {label!r} is none of its curves {self.curves()}")
+        return right.index(label) + (0 if self.y2 is not None and self.y2.paired else len(self.series))
+
+    def hues(self) -> int:
+        """How many colours its curves take: the next set's (points, traces) first."""
+        paired = self.y2 is None or self.y2.paired
+        return len(self.series) + (0 if paired or self.y2 is None else len(self.y2.series))
+
     def every_map(self) -> list[Heatmap]:
         """Its maps in drawing order: ``heatmap``, then ``maps``."""
         return [*([self.heatmap] if self.heatmap is not None else []), *self.maps]
-
-    def to_json(self) -> dict[str, Any]:
-        """The spec as a record keeps it (``dataclasses.asdict``, NaN as it is: the writers make it
-        null), each of its optional parts only where it has any."""
-        spec = asdict(self)
-        for name in (
-            "y_range",
-            "y_labels",
-            "x_markers",
-            "y_markers",
-            "x_bands",
-            "heatmap",
-            "maps",
-            "scales",
-            "traces",
-            "dashed",
-            "points",
-            "shapes",
-            "notes",
-            "x2",
-            "equal",
-            "board",
-        ):
-            if not spec[name]:
-                del spec[name]
-        for heatmap in [spec["heatmap"]] if spec.get("heatmap") else []:
-            heatmap.pop("annotate") if not heatmap["annotate"] else None
-        for heatmap in [*([spec["heatmap"]] if spec.get("heatmap") else []), *spec.get("maps", ())]:
-            if not heatmap["keys"]:
-                del heatmap["keys"]
-            if heatmap.get("range") is None:
-                heatmap.pop("range", None)
-            heatmap["ramp"] = heatmap["ramp"].name
-            if heatmap["ramp"] == Ramp.DENSITY.name:
-                del heatmap["ramp"]
-        if spec.get("traces"):
-            spec["traces"]["ramp"] = spec["traces"]["ramp"].name
-        for points in spec.get("points", ()):
-            points["ramp"] = points["ramp"].name
-            if points["ramp"] == Ramp.DENSITY.name:
-                del points["ramp"]
-        for shape in spec.get("shapes", ()):
-            if not shape["outline"]:
-                del shape["outline"]
-        return spec
-
-    @classmethod
-    def from_json(cls, spec: Mapping[str, Any]) -> Plot:
-        """A spec from its JSON (``to_json``: a record's detail), its y range, markers, bands, map,
-        points, outlines, notes and second axis their types again (a null, where a point failed or
-        a cell is empty, stays None; a missing key its default)."""
-        given = dict(spec)
-        heatmap = given.pop("heatmap", None)
-        y_range = given.pop("y_range", None)
-        x2 = given.pop("x2", None)
-        typed = ("x_markers", "y_markers", "x_bands", "points", "shapes", "notes", "maps", "traces")
-        return cls(
-            **{name: value for name, value in given.items() if name not in typed},
-            y_range=(float(y_range[0]), float(y_range[1])) if y_range else None,
-            x_markers=[Marker(**marker) for marker in given.get("x_markers", ())],
-            y_markers=[Marker(**marker) for marker in given.get("y_markers", ())],
-            x_bands=[Band(**band) for band in given.get("x_bands", ())],
-            heatmap=_heatmap(heatmap) if heatmap else None,
-            maps=[_heatmap(heatmap) for heatmap in given.get("maps", ())],
-            traces=_traces(given["traces"]) if given.get("traces") else None,
-            points=[_points(points) for points in given.get("points", ())],
-            shapes=[Shape(**shape) for shape in given.get("shapes", ())],
-            notes=[Note(**note) for note in given.get("notes", ())],
-            x2=SecondAxis(**x2) if x2 else None,
-        )
-
-
-def _points(spec: Mapping[str, Any]) -> Points:
-    """Points from their JSON (``Plot.to_json``), their ramp by name."""
-    given = dict(spec)
-    ramp = Ramp[given.pop("ramp")] if "ramp" in given else Ramp.DENSITY
-    return Points(**given, ramp=ramp)
-
-
-def _traces(spec: Mapping[str, Any]) -> Traces:
-    """Traces from their JSON (``Plot.to_json``), their ramp by name."""
-    given = dict(spec)
-    ramp = Ramp[given.pop("ramp")] if "ramp" in given else Ramp.BLUE_RED
-    return Traces(**given, ramp=ramp)
-
-
-def _heatmap(spec: Mapping[str, Any]) -> Heatmap:
-    """A map from its JSON (``Plot.to_json``), its ramp by name."""
-    given = dict(spec)
-    ramp = Ramp[given.pop("ramp")] if "ramp" in given else Ramp.DENSITY
-    fixed = given.pop("range", None)
-    return Heatmap(**given, ramp=ramp, range=(float(fixed[0]), float(fixed[1])) if fixed else None)
 
 
 @dataclass
@@ -325,7 +298,9 @@ class Figure:
     row, every panel over one range) or y (one y axis at the first column) where they are the same
     quantity. Its title stands over the panels, each panel's own over it. ``switched``: a page
     shows one panel at a time behind a switch, each a plot of its own under the figure's title (a
-    TDR's impedance, reflection and voltage; an eye's waveforms); on paper and in Markdown, all."""
+    TDR's impedance, reflection and voltage; an eye's waveforms); on paper and in Markdown, all.
+    ``heights``: each row's height as a share of a panel's own (300 px), every row 1 where empty (a
+    spectrum's densities 1.5 over its decades' 0.75, as a figure of unequal parts)."""
 
     name: str
     title: str
@@ -334,34 +309,59 @@ class Figure:
     share_x: bool = False
     share_y: bool = False
     switched: bool = False
+    heights: list[float] = field(default_factory=list)
 
-    def to_json(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "title": self.title,
-            "panels": [panel.to_json() for panel in self.panels],
-            "columns": self.columns,
-            "share_x": self.share_x,
-            "share_y": self.share_y,
-            **({"switched": True} if self.switched else {}),
-        }
-
-    @classmethod
-    def from_json(cls, spec: Mapping[str, Any]) -> Figure:
-        return cls(
-            name=spec["name"],
-            title=spec["title"],
-            panels=[Plot.from_json(panel) for panel in spec["panels"]],
-            columns=spec.get("columns", 1),
-            share_x=spec.get("share_x", False),
-            share_y=spec.get("share_y", False),
-            switched=spec.get("switched", False),
-        )
+    def __post_init__(self) -> None:
+        rows = math.ceil(len(self.panels) / max(1, self.columns))
+        if self.heights and (len(self.heights) != rows or any(not height > 0 for height in self.heights)):
+            raise ValueError(f"{self.name}: {rows} rows of panels take {rows} positive heights, not {self.heights}")
 
 
-def read(spec: Mapping[str, Any]) -> Plot | Figure:
-    """A plot or a figure of panels from its JSON, whichever it is."""
-    return Figure.from_json(spec) if "panels" in spec else Plot.from_json(spec)
+@dataclass(frozen=True)
+class Timing:
+    """A timing diagram: digital signals over one period of symbols, each row a string of ``0``
+    and ``1`` (one symbol each, every row one length), drawn as a timing chart is (tikz-timing's
+    look): each row's name at its left, its wave between dotted low and high levels, a light rule
+    every ``rule`` symbols, the symbols counted under the rows. ``before`` and ``after``: how many
+    symbols of the period before and after are shown (the rows repeat), the period's edges then
+    dashed; ``arrows``: a row's edges marked with arrowheads, ``"edges"`` every one, ``"rising"``
+    its rises alone (a clock's active edges); ``tick``: a count every that many symbols (None:
+    about twelve over the period, a power of two)."""
+
+    name: str
+    title: str
+    rows: dict[str, str]
+    before: int = 0
+    after: int = 0
+    arrows: dict[str, str] = field(default_factory=dict)
+    tick: int | None = None
+    rule: int = 4
+
+    def __post_init__(self) -> None:
+        lengths = {len(bits) for bits in self.rows.values()}
+        if not self.rows or len(lengths) != 1 or any(set(bits) - {"0", "1"} for bits in self.rows.values()):
+            raise ValueError(f"{self.name}: a timing's rows are strings of 0 and 1, all one length")
+        if not 0 <= self.before <= lengths.pop() or self.after < 0:
+            raise ValueError(f"{self.name}: before is 0 to a period, after at least 0")
+        if set(self.arrows) - set(self.rows) or set(self.arrows.values()) - {"edges", "rising"}:
+            raise ValueError(f'{self.name}: arrows name rows, each "edges" or "rising"')
+
+    @property
+    def period(self) -> int:
+        """Symbols in one period."""
+        return len(next(iter(self.rows.values())))
+
+    def ticks(self) -> list[int]:
+        """The counted symbols: every ``tick`` from 0, and the period's last."""
+        step = self.tick or 2 ** max(0, round(math.log2(self.period / 12)))
+        counted = list(range(0, self.period + 1, step))
+        return counted if counted[-1] == self.period else [*counted, self.period]
+
+    def shown(self, row: str) -> str:
+        """A row's bits as drawn: the last ``before`` of the period before, the period, the first
+        ``after`` of the one after (repeating)."""
+        bits = self.rows[row]
+        return bits[len(bits) - self.before :] + bits + (bits * (self.after // len(bits) + 1))[: self.after]
 
 
 def rounded(value: float) -> float:

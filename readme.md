@@ -182,7 +182,7 @@ write theirs (`layz.visual.page`), its path the run's last line:
 * `report.md`: the same as Markdown, its figures as SVG files in `report/`.
 * `report/`: every figure on its own, as SVG and PDF (for slides and papers), every table as
   LaTeX in `report/tables/`; each step's folder holds its own figures too (`.svg`, `.pdf`, and
-  the spec `.json`).
+  the spec `.vl.json`).
 
 The report starts with a summary of the flow's steps (status, result, time), then the run's
 inputs (the layout, its stack, the schematic). Then each step in one column, about 1536 px wide
@@ -230,9 +230,10 @@ Every plot is one description, a spec in FRIDA's figure notation (`layz.visual`:
 or a `Figure` of panels), written three times by `layz.figures.write`:
 
 ```
-eye__D1.json     the spec itself: the run's report draws it
+eye__D1.vl.json  the spec as a Vega-Lite document: the run's report reads it back, the Vega
+                 editor or an editor's preview opens it (layz.visual.vega)
 eye__D1.svg      for a page (layz.visual.svg)
-eye__D1.pdf      the same drawing, the SVG printed in its light colours (rsvg-convert)
+eye__D1.pdf      the same drawing, the SVG printed in its light colours (layz.visual.pdf)
 ```
 
 The drawing has one look (a box frame, ticks inward, no grid, GNOME's Adwaita colours). A
@@ -244,7 +245,7 @@ from layz.visual import Plot
 from layz import figures
 
 spec = Plot(name="drop", title="Drop along the rail", x_label="Distance (m)", y_label="Drop (V)", x=distance, series={"/3V_1": drop})
-figures.write(spec, RESULTS / "dc" / "drop")      # drop.json, drop.svg, drop.pdf
+figures.write(spec, RESULTS / "dc" / "drop")      # drop.vl.json, drop.svg, drop.pdf
 ```
 
 `layz/visual` are copies of FRIDA's drawing code (its `flow/visual`),

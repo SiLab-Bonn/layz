@@ -1,6 +1,6 @@
 """The notation drawn for a page: a ``Plot`` or a ``Figure`` of panels as SVG text in the one look
 (``flow.visual.style``: a box frame, ticks inward on four sides, no grid, a frameless legend), on the
-axes ``flow.visual.axes`` resolves, the same a print's PDF shows (``flow.visual.mpl``). No script:
+axes ``flow.visual.axes`` resolves; a print's PDF is this SVG printed (``flow.visual.pdf``). No script:
 the colours are the page's CSS properties (``flow.visual.palette.css``, following its light or dark
 scheme), a curve's others fade while it or its legend entry is under the pointer, and a marked
 point shows its values beside it.
@@ -20,7 +20,7 @@ import zlib
 from collections.abc import Sequence
 from html import escape
 
-from . import Figure, Heatmap, Plot, Points, Traces, axes, palette, pick
+from . import Figure, Heatmap, Plot, Points, Timing, Traces, axes, palette, pick
 from .axes import Axis, Corner, Scale
 from .style import page_figure
 
@@ -29,12 +29,22 @@ def css() -> str:
     """The rules every plot on a page shares (beside ``palette.css()``, which gives the colours)."""
     series = " ".join(
         f".plot .s{index + 1} {{ stroke: var(--s{index + 1}); fill: var(--s{index + 1}); }}"
+        f" .plot text.tint{index + 1} {{ fill: var(--s{index + 1}); }}"
         for index in range(len(palette.series_hues()))
     )
     return (
         ".plot text { fill: var(--ink); font-size: 14px; stroke: none; }\n"
         ".plot .small { font-size: 12px; } .plot .title { text-anchor: middle; }\n"
-        ".plot .frame, .plot .ticks path { fill: none; stroke: var(--ink); stroke-width: 1; }\n"
+        ".plot .series .spread { fill-opacity: .2; stroke: none; }\n"  # a curve's spread, in its colour
+        ".plot .traces polyline { fill: none; }\n"  # a set of traces in a curve's colour (stroke and fill)
+        ".plot .backing { fill: Canvas; fill-opacity: .85; stroke: none; }\n"
+        # a set of traces brought forward under the pointer, or under its legend key
+        "svg.plot:has(.set:hover) .set:not(:hover) { opacity: .2; }\n"
+        + "".join(
+            f"svg.plot:has(.series.s{index + 1}:hover) .set:not(.s{index + 1}) {{ opacity: .2; }}\n"
+            for index in range(len(palette.series_hues()))
+        )
+        + ".plot .frame, .plot .ticks path { fill: none; stroke: var(--ink); stroke-width: 1; }\n"
         ".plot .scalebar path { fill: none; stroke: var(--ink); stroke-width: 1.5; }\n"
         ".plot .band { fill: var(--guide); fill-opacity: .15; stroke: none; }\n"
         ".plot .marker { stroke: var(--guide); stroke-width: 1.2; stroke-dasharray: 5 4; fill: none; }\n"
@@ -55,6 +65,15 @@ def css() -> str:
         ".plot .shape.outline { fill: color-mix(in srgb, var(--quiet) 35%, Canvas); stroke: none; }\n"
         ".plot .cell { fill: #241F31; font-size: 11px; text-anchor: middle; }\n"
         ".plot .cell.light { fill: #fff; }\n"
+        # a timing diagram (``Timing``): tikz-timing's look in the palette's colours
+        ".plot .wave { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linejoin: miter; }\n"
+        ".plot .level { stroke: var(--quiet); stroke-width: .8; stroke-dasharray: 1 2.5; }\n"
+        ".plot .rule { stroke: var(--quiet); stroke-opacity: .4; stroke-width: .6; }\n"
+        ".plot .period { stroke: var(--s2); stroke-width: 1.2; stroke-dasharray: 5 4; }\n"
+        ".plot .arrow { fill: var(--ink); stroke: none; }\n"
+        ".plot text.signal { fill: var(--s1); font-family: monospace; font-size: 13px; text-anchor: end; }\n"
+        ".plot .count { text-anchor: middle; }\n"
+        "svg.plot:has(.signal-row:hover) .signal-row:not(:hover) { opacity: .25; }\n"
     )
 
 
@@ -127,10 +146,22 @@ class _Box:
         return self.bottom - self.y.at(value) * (self.bottom - self.top)
 
 
-def _frame(box: _Box, *, x_labels: bool, y_labels: bool, top: Axis | None) -> str:
+def _frame(
+    box: _Box,
+    *,
+    x_labels: bool,
+    y_labels: bool,
+    top: Axis | None,
+    y2: Axis | None = None,
+    tints: tuple[int, int] | None = None,
+) -> str:
     """The frame, the ticks inward on its four sides (the labelled ones 6 long, those between 3;
-    its top side the second x axis's where the plot has one), the ticks' labels and the axes'."""
+    its top side the second x axis's where the plot has one, its right side the right y axis's
+    with its labels), the ticks' labels and the axes'; ``tints``: the curve colours the left and
+    right axes' labels take (each axis one curve)."""
+    right_axis = y2
     left, top_y, right, bottom = box.left, box.top, box.right, box.bottom
+    left_tint, right_tint = (f' class="tint{tints[0]}"', f' class="tint{tints[1]}"') if tints else ("", "")
     out = [
         f'<rect class="frame" x="{_number(left)}" y="{_number(top_y)}" width="{_number(right - left)}" height="{_number(bottom - top_y)}"/>'
     ]
@@ -142,7 +173,14 @@ def _frame(box: _Box, *, x_labels: bool, y_labels: bool, top: Axis | None) -> st
     for ticks, length in ((box.y.ticks, 6), (box.y.minor, 3)):
         for tick in ticks:
             at = _number(box.py(tick))
-            marks.append(f"M{_number(left)} {at}h{length}M{_number(right)} {at}h-{length}")
+            marks.append(
+                f"M{_number(left)} {at}h{length}" + ("" if right_axis else f"M{_number(right)} {at}h-{length}")
+            )
+    if right_axis is not None:
+        for ticks, length in ((right_axis.ticks, 6), (right_axis.minor, 3)):
+            for tick in ticks:
+                at = _number(bottom - right_axis.at(tick) * (bottom - top_y))
+                marks.append(f"M{_number(right)} {at}h-{length}")
     if top is not None:
         for ticks, length in ((top.ticks, 6), (top.minor, 3)):
             for tick in ticks:
@@ -171,11 +209,23 @@ def _frame(box: _Box, *, x_labels: bool, y_labels: bool, top: Axis | None) -> st
                 f'<text x="{_number(left - 8)}" y="{_number(box.py(tick) + 5)}" text-anchor="end">{_label(label)}</text>'
             )
         width = max((len(label.replace("^{", "").replace("}", "")) for label in box.y.labels), default=1) * 7.6
-        lines = axes.wrapped(box.y.label, upright=True)
+        lines = axes.wrapped(box.y.label, upright=True, high=bottom - top_y)
         for index, line in enumerate(lines):
             across = left - 18 - width - 17 * (len(lines) - 1 - index)
             out.append(
-                f'<text transform="translate({_number(across)} {_number((top_y + bottom) / 2)}) rotate(-90)" '
+                f'<text{left_tint} transform="translate({_number(across)} {_number((top_y + bottom) / 2)}) rotate(-90)" '
+                f'text-anchor="middle">{escape(line)}</text>'
+            )
+    if right_axis is not None:
+        for tick, label in zip(right_axis.ticks, right_axis.labels, strict=True):
+            at = bottom - right_axis.at(tick) * (bottom - top_y)
+            out.append(f'<text x="{_number(right + 8)}" y="{_number(at + 5)}">{_label(label)}</text>')
+        width = max((len(label.replace("^{", "").replace("}", "")) for label in right_axis.labels), default=1) * 7.6
+        lines = axes.wrapped(right_axis.label, upright=True, high=bottom - top_y)
+        for index, line in enumerate(lines):
+            across = right + 26 + width + 17 * index
+            out.append(
+                f'<text{right_tint} transform="translate({_number(across)} {_number((top_y + bottom) / 2)}) rotate(-90)" '
                 f'text-anchor="middle">{escape(line)}</text>'
             )
     if top is not None:
@@ -287,23 +337,37 @@ def _map(heatmap: Heatmap, box: _Box, scale: Scale, name: str) -> str:
     return "".join(out)
 
 
-def _traces(traces: Traces, box: _Box) -> str:
-    """Traces as thin see-through lines inside the frame, each coloured by its weight on the
-    traces' ramp (the ramp's middle where none are given), to a tenth of a pixel."""
+def _traces(traces: Traces, box: _Box, first: int = 0) -> str:
+    """Traces as thin see-through lines inside the frame, to a tenth of a pixel: each coloured by
+    its weight on the traces' ramp (the ramp's middle where none are given), or, in sets
+    (``Traces.groups``), each set a group in a curve's colour (from the ``first`` after the plot's
+    curves and points), so that pointing at a set or its legend key brings it forward (``css``)."""
     xs = [box.px(box.x.of(value)) for value in traces.x]
     lines = []
     for index, row in enumerate(traces.y):
-        share = traces.weight[index] if traces.weight else 0.5
-        red, green, blue = density_colour(share, traces.ramp)
         points = " ".join(
             f"{px:.1f},{box.py(box.y.of(value)):.1f}"
             for px, value in zip(xs, row, strict=True)
             if value is not None and math.isfinite(value)
         )
+        if traces.groups:
+            lines.append(f'<polyline points="{points}"/>')
+            continue
+        share = traces.weight[index] if traces.weight else 0.5
+        red, green, blue = density_colour(share, traces.ramp)
         lines.append(f'<polyline stroke="#{red:02x}{green:02x}{blue:02x}" points="{points}"/>')
+    if traces.groups:
+        hues = len(palette.series_hues())
+        body = "".join(
+            f'<g class="set s{(first + index) % hues + 1}">'
+            f"{''.join(line for line, of in zip(lines, traces.group, strict=True) if of == index)}</g>"
+            for index in range(len(traces.groups))
+        )
+    else:
+        body = "".join(lines)
     return (
         f'<g class="traces" fill="none" stroke-width="{traces.width:g}" '
-        f'stroke-opacity="{traces.opacity:g}" stroke-linejoin="round">{"".join(lines)}</g>'
+        f'stroke-opacity="{traces.opacity:g}" stroke-linejoin="round">{body}</g>'
     )
 
 
@@ -396,8 +460,7 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
         out += [
             _map(heatmap, box, one, name if index == 0 else f"{name}-{index}") for index, heatmap in enumerate(maps)
         ]
-    if plot.traces is not None:
-        out.append(_traces(plot.traces, box))
+    traced = len(out)  # the traces go here, once the legend's corner is known (their sets' keys)
     for band in plot.x_bands:
         low, high = box.px(x.of(band.low)), box.px(x.of(band.high))
         if math.isnan(low) or math.isnan(high):
@@ -428,13 +491,24 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
             f'<path class="trail" d="{_curve(corners)}" stroke-opacity="{0.15 + 0.85 * share:.2f}" '
             f'stroke-width="{1 + 3 * share:.2f}"/>'
         )
+    if set(plot.spreads) - set(plot.curves()):
+        raise ValueError(f"{plot.name}: spreads of {sorted(set(plot.spreads) - set(plot.curves()))}, not its curves")
     dense = len(plot.x) > 100
-    x_unit, y_unit = _unit(x.label), _unit(y.label)
+    x_unit = _unit(x.label)
+    right = axes.right_axis(plot)
+    on = _Box(box.left, box.top, box.right, box.bottom, x, right) if right is not None else box
+    curves = [(label, values, box) for label, values in plot.series.items()]
+    curves += [(label, values, on) for label, values in (plot.y2.series.items() if plot.y2 is not None else ())]
     keys: list[tuple[str, str, bool]] = []  # each legend entry: its classes, its label, whether a line
+    keyed = axes.legend_curves(plot)
+    paired = list(plot.y2.series) if plot.y2 is not None and plot.y2.paired else []
     series_out: list[tuple[str, str, str]] = []
-    for index, (label, values) in enumerate(plot.series.items()):
-        cls = f"series s{index % len(palette.series_hues()) + 1}" + (" dashed" if label in plot.dashed else "")
-        marks = [(px, box.py(y.of(value))) for px, value in zip(xs, values, strict=False)]
+    for label, values, scale in curves:
+        y, y_unit = scale.y, _unit(scale.y.label)
+        dashed = label in plot.dashed or label in paired
+        cls = f"series s{plot.hue(label) % len(palette.series_hues()) + 1}" + (" dashed" if dashed else "")
+        marks = [(px, scale.py(y.of(value))) for px, value in zip(xs, values, strict=False)]
+        spread = _spread(xs, *plot.spreads[label], scale) if label in plot.spreads else ""
         if plot.histogram:
             body = f'<path class="curve" d="{_curve(_steps(marks, mid=True))}"/>'
         elif dense:
@@ -449,24 +523,41 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
                 body += (
                     f'<g class="pt"><path class="drop" d="M{_number(px)} {_number(py)}V{_number(box.bottom)}"/>'
                     f'<circle class="hit" cx="{_number(px)}" cy="{_number(py)}" r="10"/>'
-                    f'<circle class="dot" cx="{_number(px)}" cy="{_number(py)}"/>{_tip(px, py, text, box)}</g>'
+                    f'<circle class="dot" cx="{_number(px)}" cy="{_number(py)}" r="3"/>{_tip(px, py, text, box)}</g>'
                 )
-        series_out.append((cls, label, body))
-        keys.append((cls, label, True))
+        series_out.append((cls, label, spread + body))
+        if label in keyed:
+            keys.append((cls, label, True))
+    y = box.y
     points_out: list[str] = []
     for index, points in enumerate(plot.points):
-        points_out.append(_points(points, box, len(plot.series) + index))
+        points_out.append(_points(points, box, plot.hues() + index))
         if points.label and points.values is None:
-            keys.append((f"series s{(len(plot.series) + index) % len(palette.series_hues()) + 1}", points.label, False))
+            keys.append((f"series s{(plot.hues() + index) % len(palette.series_hues()) + 1}", points.label, False))
+    hues = len(palette.series_hues())
+    first = plot.hues() + len(plot.points)  # a set of traces takes the colours after the curves' and points'
+    groups = plot.traces.groups if plot.traces is not None else []
+    keys += [(f"series s{(first + index) % hues + 1}", group, True) for index, group in enumerate(groups)]
     legend = bool(axes.legend_entries(plot))
-    width = 44 + max((len(label) for _, label, _ in keys), default=0) * 7.4
+    width = axes.legend_width(plot)
     height = 20 * len(keys) + (20 if plot.legend_title else 0)
     corner = _legend_corner(plot, box, width, height) if legend else (0.0, 0.0)
-    for row, (cls, label, body) in enumerate(series_out):
-        key = _key(
-            corner, row + (1 if plot.legend_title else 0), label, line=True, marked=not dense and not plot.histogram
+    row = 1 if plot.legend_title else 0
+    for cls, label, body in series_out:
+        key = ""
+        if legend and label in keyed:
+            key = _key(corner, row, label, line=True, marked=not dense and not plot.histogram)
+            row += 1
+        out.append(f'<g class="{cls}">{body}{key}</g>')
+    if plot.traces is not None:
+        # over the traces (they run through every corner), the legend on a backing of the page's colour
+        backing = (
+            f'<rect class="backing" x="{_number(corner[0])}" y="{_number(corner[1])}" width="{_number(width + 12)}" '
+            f'height="{_number(height + 4)}"/>'
+            if legend
+            else ""
         )
-        out.append(f'<g class="{cls}">{body}{key if legend else ""}</g>')
+        out.insert(traced, _traces(plot.traces, box, first) + backing)
     # a board's copper (an outline shape: the metal in grey) under the points, every other shape over them
     under = [shape for shape in plot.shapes if shape.outline]
     over = [shape for shape in plot.shapes if not shape.outline]
@@ -476,7 +567,13 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
             continue
         corners = [(box.px(x.of(sx)), box.py(y.of(sy))) for sx, sy in zip(shape.x, shape.y, strict=True)]
         kind = " filled" if shape.filled else " outline" if shape.outline else ""
-        out.append(f'<path class="shape{kind}" d="{_curve(corners)}Z"/>')
+        tint = ""
+        if shape.series:  # in its curve's colour
+            if shape.series not in plot.curves():
+                raise ValueError(f"{plot.name}: a shape names {shape.series!r}, not one of its curves {plot.curves()}")
+            colour = f"var(--s{plot.hue(shape.series) % len(palette.series_hues()) + 1})"
+            tint = f' style="stroke: {colour}' + (f"; fill: {colour}" if shape.filled else "") + '"'
+        out.append(f'<path class="shape{kind}"{tint} d="{_curve(corners)}{"Z" if shape.closed else ""}"/>')
         if shape.label:
             px, py = min(corners, key=lambda corner: corner[1])
             out.append(
@@ -507,7 +604,15 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
                 f'<text class="guided" x="{_number(box.right - 5)}" y="{_number(at - 4)}" text-anchor="end">'
                 f"{escape(marker.label)}</text>"
             )
-    out.append(_scale_bar(box) if plot.board else _frame(box, x_labels=x_labels, y_labels=y_labels, top=top))
+    hues = len(palette.series_hues())
+    tints = (
+        (plot.hue(plot.curves()[0]) % hues + 1, plot.hue(plot.curves()[1]) % hues + 1) if axes.tinted(plot) else None
+    )
+    out.append(
+        _scale_bar(box)
+        if plot.board
+        else _frame(box, x_labels=x_labels, y_labels=y_labels, top=top, y2=right, tints=tints)
+    )
     lines = axes.wrapped(plot.title)
     for index, line in enumerate(lines):
         over = box.top - (46 if top is not None else 8) - 18 * (len(lines) - 1 - index)
@@ -519,11 +624,12 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
             f'<text class="small" x="{_number(corner[0] + 4)}" y="{_number(corner[1] + 15)}">{escape(plot.legend_title)}</text>'
         )
     if legend:
-        for row, (cls, label, line) in enumerate(keys[len(series_out) :], start=len(series_out)):
+        named = sum(1 for _, label, _ in series_out if label in keyed)  # the curves' keys, drawn with them
+        for row, (cls, label, line) in enumerate(keys[named:], start=named):
             out.append(
                 f'<g class="{cls}">{_key(corner, row + (1 if plot.legend_title else 0), label, line=line, marked=True)}</g>'
             )
-    if plot.traces is not None and plot.traces.label and not plot.every_map():
+    if plot.traces is not None and plot.traces.barred and not plot.every_map():
         out.append(
             _bar(
                 axes.traces_scale(plot.traces), box.right + 12, box.top, box.bottom, f"{name}-traces", plot.traces.ramp
@@ -551,11 +657,29 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
     return "".join(out)
 
 
+def _spread(xs: Sequence[float], low: Sequence[float | None], high: Sequence[float | None], box: _Box) -> str:
+    """A curve's spread (``Plot.spreads``) shaded under it in its colour: each run of points with a
+    low and a high, along the highs and back along the lows."""
+    runs: list[list[tuple[float, float, float]]] = [[]]
+    for px, lo, hi in zip(xs, low, high, strict=False):
+        top, under = box.py(box.y.of(hi)), box.py(box.y.of(lo))
+        if any(math.isnan(v) for v in (px, top, under)):
+            runs.append([])
+            continue
+        runs[-1].append((px, top, under))
+    paths = [
+        _curve([(px, top) for px, top, _ in run] + [(px, under) for px, _, under in reversed(run)]) + "Z"
+        for run in runs
+        if len(run) > 1
+    ]
+    return f'<path class="spread" d="{"".join(paths)}"/>' if paths else ""
+
+
 def _key(corner: tuple[float, float], row: int, label: str, *, line: bool, marked: bool) -> str:
     """One legend entry: a stroke of its curve (a dot where its points are marked) and its label."""
     left, top = corner[0], corner[1] + 20 * row + 10
     stroke = f'<path class="curve" d="M{_number(left + 4)} {_number(top)}h26"/>' if line else ""
-    dot = f'<circle class="dot" cx="{_number(left + 17)}" cy="{_number(top)}"/>' if marked else ""
+    dot = f'<circle class="dot" cx="{_number(left + 17)}" cy="{_number(top)}" r="3"/>' if marked else ""
     return (
         f'<g class="key">{stroke}{dot}<text x="{_number(left + 38)}" y="{_number(top + 5)}">{escape(label)}</text></g>'
     )
@@ -610,18 +734,20 @@ def _scale_bar(box: _Box) -> str:
 
 
 def _margins(
-    plot: Plot, x: Axis, y: Axis, *, x_labels: bool = True, y_labels: bool = True
+    plot: Plot, x: Axis, y: Axis, *, x_labels: bool = True, y_labels: bool = True, high: float = 300.0
 ) -> tuple[float, float, float, float]:
-    """The room a plot's frame leaves around it: left for the y ticks' labels and the y label, top
-    for its title and second axis, right for its colour bar, bottom for the x ticks' labels and
-    the x label."""
+    """The room a plot's frame (``high`` px) leaves around it: left for the y ticks' labels and the
+    y label, top for its title and second axis, right for its colour bar or right axis, bottom for
+    the x ticks' labels and the x label."""
     widest = max((len(label.replace("^{", "").replace("}", "")) for label in y.labels), default=1)
     left = (
-        (34 + widest * 7.6 + 17 * (len(axes.wrapped(y.label, upright=True)) - 1)) if y_labels and not plot.board else 6
+        (34 + widest * 7.6 + 17 * (len(axes.wrapped(y.label, upright=True, high=high)) - 1))
+        if y_labels and not plot.board
+        else 6
     )
     lines = len(axes.wrapped(plot.title))
     top = 12 + (4 + 18 * lines if lines else 0) + (40 if plot.x2 is not None else 0)
-    titled = plot.traces is not None and bool(plot.traces.label)
+    titled = plot.traces is not None and plot.traces.barred
     barred = bool(plot.every_map()) or titled or any(points.values is not None for points in plot.points)
     right = 16.0
     if barred:
@@ -636,6 +762,10 @@ def _margins(
         # pictures share one frame; any other plot: room for its own longest label
         widest_label = 6 if plot.board else max((len(label) for label in scale.labels), default=1)
         right = 12 + 14 + 22 + widest_label * 7.6 + 22
+    right_axis = axes.right_axis(plot)
+    if right_axis is not None:  # its ticks' labels and its label at the right
+        widest = max((len(label.replace("^{", "").replace("}", "")) for label in right_axis.labels), default=1)
+        right += 22 + widest * 7.6 + 17 * len(axes.wrapped(right_axis.label, upright=True, high=high))
     bottom = 14.0
     if plot.board:
         bottom = 34.0  # the scale bar's room
@@ -656,15 +786,76 @@ def _fitted(box: _Box, plot: Plot) -> _Box:
     return _Box(left, top, left + new_width, top + new_height, box.x, box.y)
 
 
-def svg(spec: Plot | Figure, *, standalone: bool = True, ident: str | None = None) -> str:
+def _timing(spec: Timing, width: float) -> tuple[str, float]:
+    """A timing diagram's body and height (``Timing``): each row its name, its dotted low and high
+    levels and its wave; a light rule every ``rule`` symbols from the period's start, the period's
+    edges dashed where the periods around it show, the counted symbols under the rows."""
+    level, pitch, names = 22.0, 40.0, 76.0  # a high's height, a row's, the names' column
+    heading = [
+        f'<text class="title" x="{_number(width / 2)}" y="{18 + 18 * i}">{escape(line)}</text>'
+        for i, line in enumerate(axes.wrapped(spec.title))
+    ]
+    top = 18.0 * len(heading) + 12.0
+    left, right = names, width - 10.0
+    shown = spec.before + spec.period + spec.after
+    unit = (right - left) / shown
+
+    def x(symbol: float) -> float:  # a symbol's left edge, 0 the period's start
+        return left + (symbol + spec.before) * unit
+
+    bottom = top + (len(spec.rows) - 1) * pitch + level
+    parts = [*heading]
+    for symbol in range(0, spec.period + spec.after + 1, spec.rule):
+        parts.append(f'<path class="rule" d="M{_number(x(symbol))} {_number(top - 6)}V{_number(bottom + 6)}"/>')
+    for index, (name, bits) in enumerate(spec.rows.items()):
+        high = top + index * pitch
+        low = high + level
+        shown_bits = spec.shown(name)
+        levels = "".join(
+            f'<path class="level" d="M{_number(left)} {_number(y)}H{_number(right)}"/>' for y in (high, low)
+        )
+        d = f"M{_number(left)} {_number(high if shown_bits[0] == '1' else low)}"
+        arrows = []
+        for i in range(1, len(shown_bits)):
+            if shown_bits[i] == shown_bits[i - 1]:
+                continue
+            at = x(i - spec.before)
+            rise = shown_bits[i] == "1"
+            d += f"H{_number(at)}V{_number(high if rise else low)}"
+            if spec.arrows.get(name) == "edges" or (spec.arrows.get(name) == "rising" and rise):
+                tip = low - 0.7 * level if rise else high + 0.7 * level
+                back = tip + 4.5 if rise else tip - 4.5
+                arrows.append(
+                    f'<path class="arrow" d="M{_number(at)} {_number(tip)}L{_number(at - 2)} {_number(back)}H{_number(at + 2)}Z"/>'
+                )
+        d += f"H{_number(right)}"
+        label = (
+            f'<text class="signal" x="{_number(left - 10)}" y="{_number(high + level / 2 + 4.5)}">{escape(name)}</text>'
+        )
+        parts.append(f'<g class="signal-row">{levels}<path class="wave" d="{d}"/>{"".join(arrows)}{label}</g>')
+    if spec.before or spec.after:
+        for symbol in (0, spec.period):
+            parts.append(f'<path class="period" d="M{_number(x(symbol))} {_number(top - 6)}V{_number(bottom + 6)}"/>')
+    counts = bottom + 22.0
+    parts += [
+        f'<text class="small count" x="{_number(x(symbol))}" y="{_number(counts)}">{symbol}</text>'
+        for symbol in spec.ticks()
+    ]
+    return "".join(parts), counts + 8.0
+
+
+def svg(spec: Plot | Figure | Timing, *, standalone: bool = True, ident: str | None = None) -> str:
     """``spec`` as SVG text: a plot 640 wide and 440 high, a figure's panels in its grid (each row
-    of panels 300 high where it holds several, those that share an axis over one range and labelled
-    once). ``standalone``: with the palette and the plots' rules inside it, for a file opened alone
+    of panels 300 high where it holds several, or its share of that, ``Figure.heights``; those that
+    share an axis over one range and labelled once), a timing diagram 640 wide and as high as its rows. ``standalone``: with the palette and the plots' rules inside it, for a file opened alone
     or a Markdown viewer; without, for a page that carries them once. ``ident`` names its parts
     within a page where two plots there share a name (a step's before and after layout)."""
     width = page_figure()[0]
     ident = ident or spec.name
-    if isinstance(spec, Plot):
+    if isinstance(spec, Timing):
+        body, height = _timing(spec, width)
+        title = spec.title or spec.name
+    elif isinstance(spec, Plot):
         x, y = axes.x_axis(spec), axes.y_axis(spec)
         left, top, right, bottom = _margins(spec, x, y)
         height = 440.0
@@ -685,9 +876,19 @@ def svg(spec: Plot | Figure, *, standalone: bool = True, ident: str | None = Non
         # every panel of a row as high as the row's tallest, every panel of a column as wide
         last_row = [index + columns >= len(spec.panels) for index in range(len(spec.panels))]
         first_column = [index % columns == 0 for index in range(len(spec.panels))]
+        # each row's frame: a panel's 300 px (a lone plot's 374), or its share of that
+        frames = [
+            (300.0 if rows > 1 or columns > 1 else 374.0) * (spec.heights[row] if spec.heights else 1.0)
+            for row in range(rows)
+        ]
         margins = [
             _margins(
-                panel, x, y, x_labels=last_row[i] or not spec.share_x, y_labels=first_column[i] or not spec.share_y
+                panel,
+                x,
+                y,
+                x_labels=last_row[i] or not spec.share_x,
+                y_labels=first_column[i] or not spec.share_y,
+                high=frames[i // columns],
             )
             for i, (panel, (x, y)) in enumerate(zip(spec.panels, resolved, strict=True))
         ]
@@ -697,7 +898,7 @@ def svg(spec: Plot | Figure, *, standalone: bool = True, ident: str | None = Non
         for row in range(rows):
             members = range(row * columns, min((row + 1) * columns, len(spec.panels)))
             top, bottom = max(margins[i][1] for i in members), max(margins[i][3] for i in members)
-            frame = 300.0 if rows > 1 or columns > 1 else 374.0
+            frame = frames[row]
 
             def framed(i: int, frame: float, top: float = top) -> _Box:
                 column = i % columns
@@ -730,7 +931,7 @@ def svg(spec: Plot | Figure, *, standalone: bool = True, ident: str | None = Non
         )
         body, title = heading + "".join(parts), spec.title or spec.name
     style = f"<style>{palette.css()}\n{css()}.plot text {{ font-family: serif; }}</style>" if standalone else ""
-    rows = 1 if isinstance(spec, Plot) else math.ceil(len(spec.panels) / max(1, spec.columns))
+    rows = math.ceil(len(spec.panels) / max(1, spec.columns)) if isinstance(spec, Figure) else 1
     return (
         f'<svg class="plot{" board" if isinstance(spec, Plot) and spec.board else ""}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_number(width)} {_number(height)}" '
         f'style="--rows:{rows}" role="img" aria-label="{escape(title, quote=True)}">{style}{body}</svg>'

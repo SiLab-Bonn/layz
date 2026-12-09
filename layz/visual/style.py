@@ -1,7 +1,8 @@
 """The one look of every plot, on a page and in print: a box frame, ticks inward on all four sides
 with unlabelled ones between, no grid, a frameless legend, thin solid curves in the palette's
-colours, serif text. ``rc`` states it for matplotlib (print); ``flow.visual.svg`` draws the same from
-the lengths here (a page).
+colours, serif text. ``flow.visual.svg`` draws it from the lengths here (a page, and its print:
+``flow.visual.pdf`` prints that SVG); ``rc`` states the same for matplotlib (``flow.visual.mpl``'s
+figures, and a script's own).
 
 Ref: J. D. Garrett, "SciencePlots", Zenodo, doi:10.5281/zenodo.4106649: its ``science`` style (the
 frame, the ticks' lengths and widths, the line widths, the frameless legend) with its ``ieee``
@@ -38,6 +39,9 @@ def figure_inches() -> tuple[float, float]:
 def text_points() -> float:
     """The text's size in print."""
     return 8.0
+
+
+FONTS = Path(__file__).resolve().parent / "fonts"  # Latin Modern Roman (GUST Font License): the documents' face
 
 
 def serif_faces() -> tuple[str, ...]:

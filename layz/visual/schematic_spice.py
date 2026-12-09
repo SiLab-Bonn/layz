@@ -1,6 +1,6 @@
 """Transistor-level schematic images of SPICE netlists, laid out by signal flow and symmetry.
 
-    from flow.visual.schematic import render
+    from flow.visual.schematic_spice import render
     render(Path("NETLIST.sp"), Path("OUT.svg"), "ALIGN.const.json")  # the constraints optional
 
 Stages are channel-connected components in signal-flow order, inputs on the left: devices
@@ -19,8 +19,8 @@ several gates is a label at each; every other net is a horizontal trunk in the c
 between rows, outputs extended to a flag on the right.
 
 Symbols, supplies, port flags and the font come from the netlistsvg analog skin
-(``docs/images/netlistsvg/circuitikz_analog.svg``), so these images match the netlistsvg
-ones from ``flow/visual/schematic_hdl.py``; netlistsvg's own layout is not used. The text is the plots':
+(``flow/visual/skins/circuitikz_analog.svg``), so these images match the netlistsvg
+ones from ``flow/visual/schematic_verilog.py``; netlistsvg's own layout is not used. The text is the plots':
 the reader's serif on a page (no font in the SVG), Latin Modern Roman in a PDF made with the
 skins' ``fonts.conf``.
 """
@@ -59,7 +59,7 @@ class Devices:
 GENERIC = Devices()
 
 SUPPLY = {"vdd": "vdd", "vss": "vss"}
-SKIN = Path(__file__).resolve().parents[2] / "docs/images/netlistsvg/circuitikz_analog.svg"
+SKIN = Path(__file__).resolve().parent / "skins" / "circuitikz_analog.svg"
 DEV_W, DEV_H, SLOT, STAGE_GAP, SUB_GAP, TRACK = 80, 64, 190, 160, 0, 12
 GAP = 4  # half the break in a wire where another net's trunk crosses it
 _SVG_NS, _SKIN_NS = "http://www.w3.org/2000/svg", "https://github.com/nturley/netlistsvg"

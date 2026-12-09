@@ -1,6 +1,7 @@
 """The report every flow writes, in one format: a title, a line of its conditions, a summary of
-its steps (each one's status, result and time), then each step in one column: its tables first,
-then what it made (plots, a layout's views, a netlist).
+its steps (each one's status, result and time), then each step as a row, its tables at the left
+and what it made at the right (plots, a layout's views, a netlist). A narrow page shows one
+column, a step's tables first; so does every page of a report of one column (``Report.columns``).
 
 A report is written twice from one description (``Report``): as Markdown (``markdown``: pipe
 tables and images of the figures' SVG files, readable as it is and by pandoc, for LaTeX too), and
@@ -17,7 +18,8 @@ from enum import Enum, auto
 from html import escape
 from pathlib import Path
 
-from . import Figure, Plot, code, layout, palette, pick, svg
+from . import Figure, Plot, Timing, code, layout, palette, pick, svg
+from . import pdf as printing
 from .code import Language
 from .table import Table
 
@@ -64,7 +66,7 @@ class Drawing:
     keys: tuple[str, ...] = ()
 
 
-Shown = Plot | Figure | Drawing | Code | Table
+Shown = Plot | Figure | Timing | Drawing | Code | Table
 
 
 @dataclass
@@ -103,12 +105,16 @@ class Step:
 @dataclass
 class Report:
     """A flow's report: its title, the line under it (the kit, the corner, the conditions), its
-    steps in order, and the layout layers its drawings use (their colours go into the page)."""
+    steps in order, the layout layers its drawings use (their colours go into the page), and its
+    columns (``columns``: two, or one)."""
 
     title: str
     line: str = ""
     steps: list[Step] = field(default_factory=list)
     layers: tuple[str, ...] = ()
+    # 2: each step's tables at the left and its figures at the right; 1: one column, each step's
+    # tables over its figures (layz's reports, owner 2026-12-07)
+    columns: int = 2
 
 
 def slug(name: str) -> str:
@@ -183,14 +189,29 @@ def summary(report: Report) -> Table:
     return Table(["step", "status", "result", "time"], rows)
 
 
-def page_css() -> str:
-    """The page's own rules: one centred column at most 96rem wide (1536 px: four fifths of a
-    1080p display's width), each step's tables first and what it made under them. Every table is
-    the column's width (one too wide for it scrolls inside it); every plot and layout is the
-    column's width from one left edge (each drawn in one box, ``style.page_figure``). A step's
-    wide part lies under both."""
+ONE_COLUMN = (
+    # one centred column at most 96rem wide (1536 px: four fifths of a 1080p display's width), a
+    # step's tables first and what it made under them; a plot (drawn for a 640 px box) at most
+    # 64rem wide, its text no larger than a table's headings; a board from above and a layout the
+    # column's whole width (flat: their detail)
+    "body { max-width: 96rem; }\n"
+    ".row { grid-template-columns: minmax(0, 1fr); gap: 1.5em; }\n"
+    ".row svg.plot { max-width: 64rem; } .row svg.plot.board { max-width: none; }\n"
+    ".row.across svg.layout, .row.across svg.plot { max-width: 64rem; } .row.across svg.plot.board { max-width: none; }\n"
+    "@media print { .row { grid-template-columns: minmax(0, 1fr); } }\n"
+)
+
+
+def page_css(columns: int = 2) -> str:
+    """The page's own rules: a centred column at most 99rem wide of two parts, the tables' at the
+    left and the figures' at the right in the share 44 to 52 (44rem and 52rem at the page's full
+    width; both narrower alike in a narrower window); one column under 60em, tables first. Every
+    table is its column's width (one too wide for it scrolls inside it); every plot and layout is
+    the figures' column's width from one left edge (each drawn in one box, ``style.page_figure``).
+    A step's wide part lies under both across the page. ``columns`` 1: one column instead
+    (``ONE_COLUMN``), each step's tables over its figures, on a screen and on paper."""
     return (
-        "body { max-width: 96rem; margin: 0 auto; padding: 0 1rem 2rem; background: Canvas; color: CanvasText; }\n"
+        "body { max-width: 99rem; margin: 0 auto; padding: 0 1rem 2rem; background: Canvas; color: CanvasText; }\n"
         # a host that sets the theme itself (data-theme on the root: a viewer's light or dark) over
         # the system's; its background the page's own either way (a page left without one is white)
         ':root[data-theme="dark"] { color-scheme: dark; } :root[data-theme="light"] { color-scheme: light; }\n'
@@ -205,19 +226,19 @@ def page_css() -> str:
         "pre { overflow-x: auto; margin: 0; }\n"
         # an image drawn for a white page keeps one on a dark page
         "img.paper { background: #fff; }\n"
-        ".row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5em; align-items: start; }\n"
+        ".row { display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 52fr); gap: 1em 3rem; align-items: start; }\n"
+        "@media (max-width: 60em) { .row { grid-template-columns: minmax(0, 1fr); } }\n"
+        # the tables' column scrolls with the page (held in view, a column taller than the window
+        # would hide its last rows until the row's end)
         ".row > :first-child { overflow-x: auto; }\n"
         ".row > :first-child table { width: 100%; } .row table + table { margin-top: 1em; }\n"
         ".row svg[viewBox] { display: block; }\n"
-        # a plot (drawn for a 640 px box) at most 64rem wide, its text no larger than a table's
-        # headings; a board from above and a layout the column's whole width (flat: their detail)
-        ".row svg.plot { width: 100%; max-width: 64rem; height: auto; }\n"
-        ".row svg.plot.board { max-width: none; }\n"
+        ".row svg.plot { width: 100%; height: auto; }\n"
         ".row svg.layout { width: 100%; height: auto; }\n"
         ".row > div > * + * { margin-top: 1em; }\n"
         # a step laid out across: its tables over the page's width, what it made under them
         ".row.across > * { grid-column: 1 / -1; position: static; }\n"
-        ".row.across svg.layout, .row.across svg.plot:not(.board) { max-width: 64rem; }\n"
+        ".row.across svg.layout, .row.across svg.plot { max-width: 52rem; }\n"
         # tabs: a row of radio buttons, a tab's nets under it
         ".tabs fieldset { border: 0; padding: 0; margin: .3em 0; } .tabs label { white-space: nowrap; margin-right: .8em; }\n"
         ".tabs fieldset.kinds { border-bottom: 1px solid var(--guide); padding-bottom: .3em; }\n"
@@ -231,13 +252,13 @@ def page_css() -> str:
         # a listing in the tables' column at the tables' size (a monospace face would else shrink it)
         ".row > :first-child pre { font-size: 1rem; }\n" + pick.css() + code.css() + print_css()
         # what picks a part of a drawing (a table's row, a listing's line), a listing's colours, the page on paper
-    )
+    ) + (ONE_COLUMN if columns == 1 else "")
 
 
 def print_css() -> str:
     """The page on paper (a browser's Print, to a printer or a PDF): an A4 sheet on its side, the
-    page's column its width inside 10 mm margins (the root's text 10.5 px: 8 pt, a printed
-    figure's own), a step's tables over its figures as on a screen; always the light scheme; a table, a
+    page's 99rem its width inside 10 mm margins (the root's text 10.5 px: 8 pt, a printed figure's
+    own), so the two columns print as they stand on a screen; always the light scheme; a table, a
     figure and a listing kept whole on a sheet, a heading with what follows it; the boxes that
     switch layers and views left out."""
     return (
@@ -245,6 +266,8 @@ def print_css() -> str:
         "@media print {\n"
         ":root { font-size: 10.5px; color-scheme: light; }\n"
         "body { max-width: none; padding: 0; }\n"
+        # the two columns whatever width a browser first lays a sheet out at
+        ".row { grid-template-columns: minmax(0, 44fr) minmax(0, 52fr); }\n"
         ".row > :first-child { overflow: visible; }\n"
         "h1, h2 { break-after: avoid; }\n"
         "table, svg, pre, img, picture { break-inside: avoid; }\n"
@@ -295,7 +318,7 @@ def html(report: Report) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         '<meta name="color-scheme" content="light dark">',
         f"<title>{escape(report.title)}</title>",
-        f"<style>\n{palette.css(report.layers)}\n{page_css()}{svg.css()}{layout.css(report.layers)}\n</style>",
+        f"<style>\n{palette.css(report.layers)}\n{page_css(report.columns)}{svg.css()}{layout.css(report.layers)}\n</style>",
         "</head><body>",
         f"<h1>{escape(report.title)}</h1>",
     ]
@@ -390,7 +413,7 @@ def _row_html(step: Step, place: str) -> str:
                     for number, panel in enumerate(item.panels)
                 ],
             )
-        if isinstance(item, Figure):
+        if isinstance(item, (Figure, Timing)):
             return svg.svg(item, standalone=False, ident=f"{place}-{index}")
         if isinstance(item, Drawing):
             return item.page
@@ -448,7 +471,7 @@ def markdown(report: Report, folder: Path, *, pdf: bool = False) -> str:
 
 def _row_markdown(step: Step, place: str, folder: Path, pdf: bool) -> list[str]:
     """A step's (or a section's) row as Markdown: its tables, then what it made, its figures written
-    into ``folder`` under ``place`` (a plot as PDF beside it where ``pdf``)."""
+    into ``folder`` under ``place`` (each also as PDF where ``pdf``: its SVG printed)."""
     lines = ['<div class="row">', "<div>", ""]
     for table in step.tables:
         if isinstance(table, Code):
@@ -473,11 +496,9 @@ def _row_markdown(step: Step, place: str, folder: Path, pdf: bool) -> list[str]:
                 about = item.about
             else:
                 (folder / f"{stem}.svg").write_text(svg.svg(item, ident=f"{place}-{index}"))
-                if pdf:
-                    from . import mpl  # print's renderer, loaded where a PDF is asked for
-
-                    mpl.render(item, folder / stem)
                 about = item.title or item.name
+            if pdf:
+                printing.write(folder / f"{stem}.svg")  # the same drawing, printed
             lines += [f"![{about}]({stem}.svg)", ""]
         lines += ["</div>"]
     lines += ["</div>", ""]

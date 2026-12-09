@@ -16,7 +16,7 @@ Writes into the run directory:
     field.vtk     E (V/m), |E|, Ez, phi on a 3-D grid: ParaView -> Slice / Glyph / Stream Tracer
     panels.vtk    the refined panels with their charge density, conductor/dielectric id
     section_*     a plane's cross-section: the potential and |E| as a figure (a spec written
-                  through layz.figures: .json, .svg, .pdf) and as VTK, with field-line seeds
+                  through layz.figures: .vl.json, .svg, .pdf) and as VTK, with field-line seeds
 
 Called from a flow's targets as layz.field.run.field(run, voltages={"TOP": 1.0, "BOT": 0.0}, ...).
 """
@@ -360,7 +360,7 @@ def cross_section(run: Path, tris, sig, owner, volts, axis: int, value: float, t
     """A plane's cross-section, per window: the potential over the in-plane |E| (clipped at its
     99.5th percentile: the corners' peaks would take the whole scale), each conductor's section
     outlined over them with its name and voltage, the dielectrics' interfaces dashed; as a figure
-    (section_<plane>_<window>.json, .svg, .pdf) and as VTK with field-line seeds. A window up to
+    (section_<plane>_<window>.vl.json, .svg, .pdf) and as VTK with field-line seeds. A window up to
     six times as wide as high is drawn to scale, a flatter one fills the frame."""
     from matplotlib.path import Path as MPath
 

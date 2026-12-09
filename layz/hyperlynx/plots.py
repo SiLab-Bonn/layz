@@ -1,5 +1,5 @@
 """Plots of HyperLynx's results, from the files its GUI writes (layz.hyperlynx.files): each a figure
-spec (layz.visual), written through layz.figures as <stem>.json, .svg and .pdf.
+spec (layz.visual), written through layz.figures as <stem>.vl.json, .svg and .pdf.
 
     dc        a DC drop batch: per net and layer the voltage drop from the VRM (on a return net its
               rise) and the current density, each inside its copper, supply and return; the vias'

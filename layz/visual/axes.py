@@ -1,6 +1,6 @@
-"""A plot's axes as every renderer draws them: each axis's unit prefix, its range and its ticks, from
-the spec alone (``x_axis``, ``y_axis``, ``second_axis``, ``scale``), so that a page's SVG and a
-PDF's figure show the same numbers at the same places.
+"""A plot's axes as its SVG draws them (``flow.visual.svg``; its PDF is that SVG printed): each
+axis's unit prefix, its range and its ticks, from the spec alone (``x_axis``, ``y_axis``,
+``second_axis``, ``scale``), the same numbers at the same places on a page and in print.
 
 Ref: matplotlib's defaults, which the ranges and the linear ticks follow: a margin of 5 % of the
 data's extent on each side (in decades on a log axis; none past a map's own edge), tick steps of 1,
@@ -123,11 +123,14 @@ class Axis:
         return math.nan if value is None else value * self.factor
 
 
-def wrapped(text: str, upright: bool = False) -> list[str]:
+def wrapped(text: str, upright: bool = False, high: float = 300.0) -> list[str]:
     """A title's or a label's lines, broken at spaces to what a figure holds at the text's size (56
-    characters across a column's width; 36 up its height, a y label's): the same on a page and in
-    print; none for no text."""
-    return textwrap.wrap(text, 36 if upright else 56)
+    characters across a column's width; 36 up a panel's 300 px, a y label's, fewer up a lower
+    one's ``high``): the same on a page and in print; none for no text."""
+    # a no-break space holds words together through the wrapping, then draws as a space (Latin
+    # Modern has none of its own: a fallback font's, wider)
+    lines = textwrap.wrap(text, min(36, max(12, int(high / 8.3))) if upright else 56)
+    return [line.replace("\u00a0", " ") for line in lines]
 
 
 def nice(rough: float) -> float:
@@ -246,8 +249,7 @@ def _finite(values: Iterable[float | None], log: bool) -> list[float]:
 
 def crowded(names: Sequence[str]) -> bool:
     """Whether names along an axis would run into each other where they stand flat: more than six,
-    or the longest wider than its share of the 44 characters a column's frame holds in print (the
-    narrower of the two renderers, so that a page angles the names print does)."""
+    or the longest wider than its share of the 44 characters a column's frame holds."""
     return len(names) > 6 or (len(names) > 1 and (max(map(len, names)) + 1) * len(names) > 44)
 
 
@@ -261,12 +263,16 @@ def _resolved(
     names: Sequence[str] | None,
     edges: Sequence[float] | None,
     most: int,
+    span: Sequence[float] = (),
 ) -> Axis:
-    """An axis over the values it shows: ``shown`` decide its unit's prefix and, with ``more`` (its
-    markers, bands and the range it spans at least), its range; ``edges`` a map's cell edges on it."""
+    """An axis over the values it shows: ``shown`` and ``span`` (the range it spans at least)
+    decide its unit's prefix and, with ``more`` (its markers and bands), its range; ``edges`` a
+    map's cell edges on it. Plots given one span read one unit (a column of panels on one log range
+    all in Ω, not one in kΩ and the next in MΩ)."""
     factor = 1.0
+    more = [*more, *span]
     if names is None:
-        label, factor = scaled(label, [*shown, *(edges or ())], log=log)
+        label, factor = scaled(label, [*shown, *span, *(edges or ())], log=log)
     values = _finite([v * factor for v in [*shown, *more, *(edges or ())] if v is not None], log)
     if not values:
         values = [1.0, 10.0] if log else [0.0, 1.0]
@@ -324,13 +330,15 @@ def shared_y_axis(plots: Sequence[Plot]) -> Axis:
         for plot in plots
         for v in (
             *(v for series in plot.series.values() for v in series),
+            *(v for low, high in plot.spreads.values() for v in (*low, *high)),
             *(v for path in plot.paths for v in path["y"]),
             *(v for p in plot.points for v in p.y),
             *(v for s in plot.shapes for v in s.y),
             *(v for row in (plot.traces.y if plot.traces is not None else ()) for v in row),
         )
     ]
-    more = [v for plot in plots for v in (*(m.at for m in plot.y_markers), *(plot.y_range or ()))]
+    more = [v for plot in plots for v in (m.at for m in plot.y_markers)]
+    span = [v for plot in plots for v in (plot.y_range or ())]
     edges = [v for plot in plots for heatmap in plot.every_map() for v in heatmap.y]
 
     def resolved(most: int) -> Axis:
@@ -343,6 +351,7 @@ def shared_y_axis(plots: Sequence[Plot]) -> Axis:
             names=first.y_labels,
             edges=edges or None,
             most=most,
+            span=span,
         )
 
     axis = resolved(8)
@@ -367,6 +376,24 @@ def y_axis(plot: Plot) -> Axis:
     return shared_y_axis([plot])
 
 
+def right_axis(plot: Plot) -> Axis | None:
+    """A plot's y axis along its right (``Plot.y2``): over its own curves and the range it spans at
+    least, its unit prefixed as the left's is; None where it has none."""
+    if plot.y2 is None:
+        return None
+    return _resolved(
+        plot.y2.label,
+        [v for values in plot.y2.series.values() for v in values],
+        [],
+        log=plot.y2.log,
+        kind=ticks_of(None, None),
+        names=None,
+        edges=None,
+        most=8,
+        span=plot.y2.range or (),
+    )
+
+
 def second_axis(first: Axis, x2: SecondAxis) -> Axis:
     """The axis along a plot's top, linear in its x: the range ``first`` shows, in the second's unit
     (its prefix its own)."""
@@ -388,19 +415,50 @@ class Corner(Enum):
     LOWER_RIGHT = auto()
 
 
+def tinted(plot: Plot) -> bool:
+    """Whether each of a plot's y axes holds one curve, its label in that curve's colour (matplotlib's
+    twin axes): the label names the curve, no legend entry does."""
+    return plot.y2 is not None and len(plot.series) == len(plot.y2.series) == 1
+
+
+def legend_curves(plot: Plot) -> list[str]:
+    """The curves a plot's legend names: every one, but a paired right axis's (its label says
+    them) and none where each axis's label names its one curve (``tinted``)."""
+    if tinted(plot):
+        return []
+    return list(plot.series) if plot.y2 is not None and plot.y2.paired else plot.curves()
+
+
 def legend_entries(plot: Plot) -> list[str]:
-    """A plot's legend entries: its series, then its labelled sets of points in one colour; none
-    where there is but one (a single curve needs no legend)."""
-    entries = [*plot.series, *(points.label for points in plot.points if points.label and points.values is None)]
-    return entries if len(entries) > 1 else []
+    """A plot's legend entries: its curves' (``legend_curves``), then its labelled sets of points
+    in one colour, then its sets of traces (``Traces.groups``); none where there is but one and
+    nothing else is drawn (a single curve needs no legend; a set of failed points beside curves
+    its axis labels name does)."""
+    points = [points.label for points in plot.points if points.label and points.values is None]
+    entries = [*legend_curves(plot), *points, *(plot.traces.groups if plot.traces is not None else ())]
+    unnamed = len(plot.curves()) - len(legend_curves(plot))  # curves drawn that the axis labels name
+    return entries if len(entries) > 1 or (entries and unnamed) else []
+
+
+def legend_width(plot: Plot) -> float:
+    """A plot's legend's width in px: its longest entry's stroke and text, or its title's (in the
+    small type) where that is longer."""
+    entries = legend_entries(plot)
+    return max(
+        44 + max((len(entry) for entry in entries), default=0) * 7.4,
+        8 + len(plot.legend_title or "") * 6.2,
+    )
 
 
 def legend_corner(plot: Plot, x: Axis, y: Axis) -> Corner:
     """The corner a plot's legend stands in, the same on a page and in print: the one whose box
     covers the fewest of the curves' points, a labelled band or marker along the top counting
-    against the upper corners; the upper left first among equals."""
+    against the upper corners, and every marker's line against the corners it crosses; the upper
+    left first among equals."""
     entries = legend_entries(plot)
-    wide = min(0.6, 0.09 + 0.014 * max((len(entry) for entry in entries), default=0))
+    # the widest entry, or the title (its small type about 0.84 of an entry's)
+    widest = max([*(len(entry) for entry in entries), 0.84 * len(plot.legend_title or "")], default=0)
+    wide = min(0.6, 0.09 + 0.014 * widest)
     high = min(0.9, 0.055 * (len(entries) + (1 if plot.legend_title else 0)) + 0.03)
     marks = [
         (x.at(x.of(px)), y.at(y.of(py)))
@@ -408,12 +466,23 @@ def legend_corner(plot: Plot, x: Axis, y: Axis) -> Corner:
         for px, py in zip(plot.x, values, strict=False)
         if py is not None
     ]
+    right = right_axis(plot)
+    if plot.y2 is not None and right is not None:
+        marks += [
+            (x.at(x.of(px)), right.at(right.of(py)))
+            for values in plot.y2.series.values()
+            for px, py in zip(plot.x, values, strict=False)
+            if py is not None
+        ]
     labelled = [
         x.at(x.of((band.low * band.high) ** 0.5 if x.log and band.low > 0 else (band.low + band.high) / 2))
         for band in plot.x_bands
         if band.label
     ]
     labelled += [x.at(x.of(marker.at)) for marker in plot.x_markers if marker.label]
+    # a marker's line runs the frame's height (an x marker) or its width (a y marker)
+    upright = [x.at(x.of(marker.at)) for marker in plot.x_markers]
+    level = [y.at(y.of(marker.at)) for marker in plot.y_markers]
 
     def covered(corner: Corner) -> float:
         left = corner in (Corner.UPPER_LEFT, Corner.LOWER_LEFT)
@@ -421,7 +490,9 @@ def legend_corner(plot: Plot, x: Axis, y: Axis) -> Corner:
         x0, x1 = (0.0, wide) if left else (1 - wide, 1.0)
         y0, y1 = (1 - high, 1.0) if upper else (0.0, high)
         inside = sum(1 for px, py in marks if x0 <= px <= x1 and y0 <= py <= y1) / max(1, len(marks))
-        return inside + (sum(0.2 for at in labelled if x0 - 0.05 <= at <= x1 + 0.05) if upper else 0.0)
+        crossed = sum(0.1 for at in upright if x0 - 0.02 <= at <= x1 + 0.02)
+        crossed += sum(0.1 for at in level if y0 - 0.02 <= at <= y1 + 0.02)
+        return inside + crossed + (sum(0.2 for at in labelled if x0 - 0.05 <= at <= x1 + 0.05) if upper else 0.0)
 
     return min(Corner, key=lambda corner: (covered(corner), corner.value))
 
@@ -466,10 +537,6 @@ def scale(label: str, values: Iterable[float | None], log: bool) -> Scale:
         )
     ticks, labels, _ = log_ticks(low, high) if log else linear_ticks(low, high, Ticks.REAL, most=6)
     return Scale(label, factor, low, high, log, ticks, labels)
-
-
-def heatmap_scale(heatmap: Heatmap) -> Scale:
-    return scale(heatmap.label, (value for row in heatmap.z for value in row), heatmap.log)
 
 
 def traces_scale(traces: Traces) -> Scale:

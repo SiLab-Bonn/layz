@@ -171,10 +171,10 @@ def test_pex_and_field_api(tmp_path):
     rows = analysis.coupling(caps, max_coupling_fF=1000.0, out=caps / "coupling.csv")
     assert rows[0]["mutual_fF"] == pytest.approx(918.8, rel=0.02) and rows[0]["pass"]
     assert (caps / "coupling.csv").exists() and len(analysis.totals(caps, out=None)) == 2
-    assert [p.name for p in plots.matrix(caps, caps)] == ["capacitance_matrix.json", "capacitance_matrix.svg", "capacitance_matrix.pdf"]
+    assert [p.name for p in plots.matrix(caps, caps)] == ["capacitance_matrix.vl.json", "capacitance_matrix.svg", "capacitance_matrix.pdf"]
     top = next(n for n in analysis.matrix(caps)[0] if n.startswith("TOP"))
     field.field(caps, voltages={top: 1.0}, plane="y=500", window=(400.0, 1100.0, -5.0, 20.0), res=40, seeds=5, points=2000, box=None, z_stretch=None, threads=2, probes=[])
-    assert all((caps / f"section_y500_window{suffix}").exists() for suffix in (".json", ".svg", ".pdf", ".vtk"))
+    assert all((caps / f"section_y500_window{suffix}").exists() for suffix in (".vl.json", ".svg", ".pdf", ".vtk"))
 
 
 def test_drc_and_lvs_api(tmp_path):
@@ -441,7 +441,7 @@ def test_hyperlynx_analysis(tmp_path):
 
 
 def test_hyperlynx_plots(tmp_path):
-    """Every HyperLynx figure from the GUI's files: each a spec (.json) with its page's drawing
+    """Every HyperLynx figure from the GUI's files: each a spec (.vl.json) with its page's drawing
     (.svg) and its print's (.pdf), under the stems the report knows; a DC map each net's and
     layer's inside its copper, a step's chart up to where it settles."""
     from layz import figures
@@ -453,8 +453,8 @@ def test_hyperlynx_plots(tmp_path):
     out = tmp_path / "plots"
     paths = plots.dc(gui["batch"], out) + plots.eyes(gui["eye"], out) + plots.steps(gui["step"], out) + plots.sparams([gui["s4p"]], out) + plots.tdr([gui["s4p"]], gui["bud"], out)
     stems = ["dc_voltage_drop", "dc_current_density", "dc_via_current__supply", "dc_via_current__return", "eye", "step", "sparams__D1_N", "tdr__D1_N"]
-    assert [p.name for p in paths] == [f"{stem}{suffix}" for stem in stems for suffix in (".json", ".svg", ".pdf")]
-    spec = {stem: figures.read(out / f"{stem}.json") for stem in stems}
+    assert [p.name for p in paths] == [f"{stem}{suffix}" for stem in stems for suffix in (".vl.json", ".svg", ".pdf")]
+    spec = {stem: figures.read(out / f"{stem}.vl.json") for stem in stems}
     for stem in ("dc_voltage_drop", "dc_current_density"):  # a map to each net and layer, inside its copper, the board from above
         m = spec[stem]
         assert isinstance(m, Plot) and m.board and [h.keys for h in m.maps] == [["net G", "layer TOP"], ["net V", "layer TOP"]] and all(h.ramp is Ramp.BLUE_RED and h.outline for h in m.maps)
@@ -488,7 +488,7 @@ def test_eyes_share_one_scale(tmp_path):
     waves = {"V V [A.1 (at pin) / A.2 (at pin)]": v, "V V [B.1 (at pin) / B.2 (at pin)]": v / 4}
     export.write_text(".HEADER\n..NAMES\nTime," + ",".join(waves) + "\n.DATA\n" + "\n".join(f"{a:.6e}," + ",".join(f"{w[k]:.5f}" for w in waves.values()) for k, a in enumerate(t)) + "\n")
     plots.eyes(export, tmp_path)
-    big, small = figures.read(tmp_path / "eye.json").panels
+    big, small = figures.read(tmp_path / "eye.vl.json").panels
     assert big.y_range == small.y_range == pytest.approx((-0.44, 0.44))
 
 
@@ -506,7 +506,7 @@ def test_unit_interval():
 
 
 def test_figures_write_and_read(tmp_path):
-    """A spec's three files; its JSON reads back as the spec, a value that is none as null."""
+    """A spec's three files; its Vega-Lite document reads back as the spec, a value that is none as null."""
     import json
 
     from layz import figures
@@ -514,17 +514,17 @@ def test_figures_write_and_read(tmp_path):
 
     spec = Plot(name="drop", title="Drop along the rail", x_label="Distance (m)", y_label="Drop (V)", x=[0.0, 0.01, 0.02], series={"/3V_1": [0.0, float("nan"), 0.2]}, heatmap=Heatmap(x=[0.0, 0.01, 0.02], y=[0.0, 1.0], z=[[1.0, float("nan")]], label="Loss (W)"))
     paths = figures.write(spec, tmp_path / "sub" / "section_y12.5_edge")  # a stem may hold a dot
-    assert [p.name for p in paths] == ["section_y12.5_edge.json", "section_y12.5_edge.svg", "section_y12.5_edge.pdf"] and paths[2].read_bytes().startswith(b"%PDF")
-    assert json.loads(paths[0].read_text())["series"] == {"/3V_1": [0.0, None, 0.2]} and "NaN" not in paths[0].read_text()
+    assert [p.name for p in paths] == ["section_y12.5_edge.vl.json", "section_y12.5_edge.svg", "section_y12.5_edge.pdf"] and paths[2].read_bytes().startswith(b"%PDF")
+    assert json.loads(paths[0].read_text())["$schema"].endswith("vega-lite/v5.json") and "NaN" not in paths[0].read_text()
     back = figures.read(paths[0])
-    assert isinstance(back, Plot) and back.title == spec.title and back.heatmap.z == [[1.0, None]]
+    assert isinstance(back, Plot) and back.title == spec.title and back.series == {"/3V_1": [0.0, None, 0.2]} and back.heatmap.z == [[1.0, None]]
     assert figures.is_spec(paths[0]) and paths[1].read_text().startswith("<svg") and "<script" not in paths[1].read_text()
     (tmp_path / "job.json").write_text(json.dumps({"kind": "dc", "name": "x"}))
     assert not figures.is_spec(tmp_path / "job.json") and not figures.is_spec(paths[1])
     import numpy as np
 
     scalars = Plot(name="np", title="", x_label="x (m)", y_label="y (m)", x=[np.float64(0.0), np.float64(1.0)], series={"a": [np.int64(1), np.float32(2.0)]}, equal=np.bool_(True))
-    assert json.loads(figures.write(scalars, tmp_path / "np")[0].read_text())["equal"] is True  # numpy's scalars: plain numbers in the JSON
+    assert json.loads(figures.write(scalars, tmp_path / "np")[0].read_text())["usermeta"]["flow"]["equal"] is True  # numpy's scalars: plain numbers in the JSON
 
 
 def test_pex_matrix_plot(tmp_path):
@@ -535,7 +535,7 @@ def test_pex_matrix_plot(tmp_path):
 
     (tmp_path / "maxwell_matrix_fF.csv").write_text(",TOP,BOT,GUARD\nTOP,950,-900,-20\nBOT,-900,940,-10\nGUARD,-20,-10,0\n")
     paths = plots.matrix(tmp_path, tmp_path / "out")
-    assert [p.name for p in paths] == ["capacitance_matrix.json", "capacitance_matrix.svg", "capacitance_matrix.pdf"]
+    assert [p.name for p in paths] == ["capacitance_matrix.vl.json", "capacitance_matrix.svg", "capacitance_matrix.pdf"]
     spec = figures.read(paths[0])
     assert spec.x_labels == ["TOP", "BOT", "GUARD"] and spec.y_labels == ["GUARD", "BOT", "TOP"] and spec.heatmap.annotate and spec.heatmap.log and spec.heatmap.label == "Capacitance (F)"
     assert spec.heatmap.z[2][:2] == pytest.approx([950e-15, 900e-15]) and spec.heatmap.z[0][2] is None  # TOP's row on top; no capacitance: an empty cell
@@ -560,8 +560,8 @@ def test_field_cross_section_figure(tmp_path):
     sig = np.array([1e-9] * len(top) + [-1e-9] * len(bot) + [0.0] * len(slab))
     owner = ["TOP"] * len(top) + ["BOT"] * len(bot) + ["diel:4:1"] * len(slab)
     compute.cross_section(tmp_path, tris, sig, owner, {"TOP": 1.0}, 1, 50.0, 1, [("window", (-100.0, 200.0, -5.0, 20.0)), ("edge", (90.0, 110.0, -1.0, 13.0))], 24, 5)
-    assert all((tmp_path / f"section_y50_{tag}{suffix}").exists() for tag in ("window", "edge") for suffix in (".json", ".svg", ".pdf", ".vtk", "_seeds.vtk")) and not list(tmp_path.glob("*.png"))
-    flat, edge = (figures.read(tmp_path / f"section_y50_{tag}.json") for tag in ("window", "edge"))
+    assert all((tmp_path / f"section_y50_{tag}{suffix}").exists() for tag in ("window", "edge") for suffix in (".vl.json", ".svg", ".pdf", ".vtk", "_seeds.vtk")) and not list(tmp_path.glob("*.png"))
+    flat, edge = (figures.read(tmp_path / f"section_y50_{tag}.vl.json") for tag in ("window", "edge"))
     assert flat.panels[0].heatmap.label == "Potential (V)" and flat.panels[1].heatmap.label.startswith("|E|") and flat.panels[1].heatmap.label.endswith("V/mm)") and flat.share_x and flat.panels[0].x_label == "x (µm)"
     named = {s.label for s in flat.panels[0].shapes if s.filled}
     assert named == {"TOP 1 V", "BOT 0 V"} and sum(1 for s in flat.panels[0].shapes if not s.filled) == 1  # the interface: one dashed line
@@ -763,7 +763,7 @@ def _run_folder(tmp_path):
     (power / "summary.json").write_text(json.dumps({"name": "not a figure", "title": 1}))
     for k, stem in enumerate(("eye__D2", "tdr__D1", "eye__D1")):  # made in this order
         figures.write(Plot(name=stem, title=f"{stem} of the demo", x_label="Time (s)", y_label="Voltage (V)", x=[0.0, 1e-9, 2e-9], series={"V": [0.0, 0.4, 0.1]}), power / stem)
-        os.utime(power / f"{stem}.json", (1_700_000_000 + k, 1_700_000_000 + k))
+        os.utime(power / f"{stem}.vl.json", (1_700_000_000 + k, 1_700_000_000 + k))
     target = lambda name, status, seconds, error=None: {"name": name, "doc": f"The {name} step.", "status": status, "seconds": seconds, "error": error, "log": [0, 0]}
     long_error = "no waveform to pair: " + ", ".join(f"V(U{k}-1)" for k in range(40))
     run = {"flow": str(tmp_path / "designs" / "demo" / "flow.py"), "started": "2026-01-02 03:04:05", "inputs": {"layout": str(TESTS / "route.gds"), "stack": ROUTE, "schematic": str(net)}, "board": str(hyp)}
@@ -782,7 +782,9 @@ def test_report_of_a_run(tmp_path):
     page_path = report.write(folder)
     page = page_path.read_text()
     assert page_path == folder / "report.html" and "<title>demo</title>" in page and "designs/demo/flow.py · 2026-01-02 03:04:05" in page
-    assert "<script" not in page and "font-family" not in page and "@import" not in page and "<link" not in page
+    # the reader's own fonts: no font named or fetched (a generic family, a timing diagram's monospace, is the reader's)
+    assert "<script" not in page and "@import" not in page and "<link" not in page and "@font-face" not in page
+    assert {family.strip() for family in re.findall(r"font-family:\s*([^;}]+)", page)} <= {"monospace", "serif", "sans-serif"}
     assert set(re.findall(r"https?://[^\s\"'<>)]+", page)) == {"http://www.w3.org/2000/svg"}
     # the summary: each step by its title, its status, result and time; a step that did not run has no section to link
     for row in ('<a href="#drc">DRC</a></td><td class="fail">errors</td><td>3 violations in 2 of 3 rules</td><td class="n">1.5 s</td>', '<a href="#lvs">LVS</a></td><td class="fail">errors</td><td>1 open, 1 short</td>', '<a href="#power">Power</a></td><td class="fail">errors</td><td>1 of 3 checks fail</td><td class="n">123 s</td>', '<a href="#si">SI</a></td><td class="fail">failed</td><td>no waveform to pair:', '<tr><td>Later</td><td class="held">not run</td>'):
@@ -890,7 +892,7 @@ def test_a_kicad_schematic_drawn_with_its_nets(tmp_path):
     its pins joined to the wires that end on them, a wire's end on another wire's middle joined to
     it, a label naming its net, a power symbol's value naming its; every wire, pin and label
     classed by its net, a net's rules lighting it here and its pads on the layout beside it."""
-    from layz.report import schematic
+    from layz.visual import schematic_kicad as schematic
 
     lib = """(lib_symbols
   (symbol "Device:R" (pin_numbers (hide yes))
@@ -929,12 +931,12 @@ def test_a_kicad_schematic_drawn_with_its_nets(tmp_path):
 def test_report_exports():
     """A report's figures for print (light colours, no CSS variables, no pin labels) and its tables
     as LaTeX (special characters escaped, a failing row bold, pass hidden)."""
-    from layz import figures
     from layz.report import export
+    from layz.visual import pdf
     from layz.visual.table import Table
 
     svg = '<svg><style>:root { --ink: light-dark(#111, #eee); --m: var(--ink); }</style><path fill="var(--m)"/><g class="pin net-A"><circle class="dot"/><text>A</text></g></svg>'
-    out = figures.printable(svg)
+    out = pdf.printable(svg)
     assert "light-dark" not in out and "var(" not in out and 'fill="#111"' in out and "pin" not in out
     tex = export.latex(Table(["net", "drop_mV", "pass"], [{"net": "/3V_1", "drop_mV": 284.0, "pass": True}, {"net": "GND_1 & 2%", "drop_mV": 1.5, "pass": False}], "DC drop"))
     assert tex.startswith("% DC drop\n\\begin{tabular}{lr}") and "/3V\\_1 & 284" in tex and "\\textbf{GND\\_1 \\& 2\\%} & \\textbf{1.5}" in tex and "pass" not in tex

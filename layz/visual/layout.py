@@ -526,6 +526,19 @@ def _tight(wide: float, tall: float, pad: float, aside: float = 0.0) -> tuple[fl
     return scale, tall * scale + 2 * pad, 0.0
 
 
+INKSCAPE = ' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"'  # on a drawing's root: its layers named
+
+
+def _layer_named(opened: str, key: str, named: bool = True) -> str:
+    """A layer's group (``opened``, its ``<g ...>``) named as Inkscape shows a layer where ``named``
+    (a drawing's own file, not a page's inline copy): its name and its key ("Metal 3 (M3)"), so a
+    drawing opened in an editor lists its layers by name."""
+    if not named:
+        return opened
+    label = escape(f"{title(key)} ({key})" if title(key) != key else key, quote=True)
+    return opened.replace("<g ", f'<g inkscape:groupmode="layer" inkscape:label="{label}" ', 1)
+
+
 def _printed(key: str, scheme: palette.Scheme, dense: bool, *, solid: bool = False, width: float | None = None) -> str:
     """A layer's group opened as a printed drawing has it (a document's figure through
     rsvg-convert: a PDF, or a PNG for a dense layout), its colours as attributes and no stylesheet
@@ -621,7 +634,9 @@ def top(
     crowded = _crowded(ink, edges)
     dense = " dense" if crowded else ""
     groups = [
-        (_printed(key, scheme, crowded) if scheme else f'<g class="ly ly-{palette.css_name(key)}">')
+        _layer_named(
+            _printed(key, scheme, crowded) if scheme else f'<g class="ly ly-{palette.css_name(key)}">', key, standalone
+        )
         + "".join(f'<path d="{"".join(_path(ring) for ring in polygon)}" fill-rule="evenodd"/>' for polygon in polygons)
         + "</g>"
         for key, polygons in placed.items()
@@ -642,7 +657,7 @@ def top(
         shapes = f'<g opacity="0.35">{"".join(groups)}</g>' if faded else "".join(groups)
         drawing = f"{shapes}{_printed_marks(marks, at, scheme, wide)}{extra}"
         return (
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_n(wide + aside)} {_n(total + head[1])}" role="img" '
+            f'<svg xmlns="http://www.w3.org/2000/svg"{INKSCAPE} viewBox="0 0 {_n(wide + aside)} {_n(total + head[1])}" role="img" '
             f'aria-label="layout, top view">{_under(head, drawing)}</svg>'
         )
     pins = []
@@ -692,7 +707,7 @@ def top(
     head = _heading(heading, fields or {}, 640.0, scheme)
     drawing = f"{''.join(groups)}{''.join(found)}{''.join(pins)}{extra}{_named(keys, pad, height - 8)}"
     return (
-        f'<svg class="layout{" faded" if faded else ""}{dense}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(total + head[1])}" '
+        f'<svg class="layout{" faded" if faded else ""}{dense}" xmlns="http://www.w3.org/2000/svg"{INKSCAPE if standalone else ""} viewBox="0 0 640 {_n(total + head[1])}" '
         f'role="img" aria-label="layout, top view">{_style(keys, standalone)}{tied}{_under(head, drawing)}</svg>'
     )
 
@@ -858,7 +873,7 @@ def solid(
             if scheme
             else f'<g class="solid ly ly-{palette.css_name(key)}">'
         )
-        groups.append(f"{opened}{body}</g>")
+        groups.append(f"{_layer_named(opened, key, standalone)}{body}</g>")
     extra, total = _extras(keys, height, pad, scheme, crowded, aside=aside, solid=True)
     if dimensions and keys:  # the block's two near bottom edges, dimensioned
         floor = min(heights[key][0] for key in keys)
@@ -874,13 +889,13 @@ def solid(
         wide = scale * (right - left) + 2 * pad + aside
         head = _heading(heading, fields or {}, wide, scheme)
         return (
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_n(wide)} {_n(total + head[1])}" '
+            f'<svg xmlns="http://www.w3.org/2000/svg"{INKSCAPE} viewBox="0 0 {_n(wide)} {_n(total + head[1])}" '
             f'role="img" aria-label="layout as solids, from {azimuth:g} degrees">{_under(head, "".join(groups) + extra)}</svg>'
         )
     head = _heading(heading, fields or {}, 640.0, scheme)
     drawing = f"{''.join(groups)}{extra}{_named(keys, pad, height - 8)}"
     return (
-        f'<svg class="layout{dense}"{thinned} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {_n(total + head[1])}" role="img" '
+        f'<svg class="layout{dense}"{thinned} xmlns="http://www.w3.org/2000/svg"{INKSCAPE if standalone else ""} viewBox="0 0 640 {_n(total + head[1])}" role="img" '
         f'aria-label="layout as solids, from {azimuth:g} degrees">{_style(keys, standalone)}{_under(head, drawing)}</svg>'
     )
 
@@ -971,7 +986,8 @@ def overview(
     made = [("top", top(geometry, standalone=False, edges=edges))]
     if heights and (most is None or geometry.points() <= most):
         made += [
-            (f"{side:g}°", solid(geometry, heights, azimuth=side, stretch=stretch, standalone=False, edges=edges)) for side in sides
+            (f"{side:g}°", solid(geometry, heights, azimuth=side, stretch=stretch, standalone=False, edges=edges))
+            for side in sides
         ]
     shown = views(name, made) if len(made) > 1 else made[0][1]
     return drawn(toggles(geometry), legend(shown_keys(geometry)), shown), top(geometry, edges=edges)
