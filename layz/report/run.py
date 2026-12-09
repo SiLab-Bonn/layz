@@ -130,7 +130,8 @@ def build(folder: Path) -> Report:
         tabs = _nets(kinds[0], made) if len(kinds) == 1 else {}
         steps.append(Step(title(t["name"]), STATUS.get(t["status"]), _result(t, own, folder), t.get("seconds"), tables, shown, wide, tabs=tabs, sections=sections))
     flow = _short(run.get("flow", ""), folder)
-    return Report(title=Path(run["flow"]).parent.name if run.get("flow") else folder.name, line=" · ".join(x for x in (flow, run.get("started", "")) if x), steps=steps, layers=tuple(keys))
+    # one column, about 80 % of a 1080p display, each step's tables over its figures (the owner, 2026-12-07)
+    return Report(title=Path(run["flow"]).parent.name if run.get("flow") else folder.name, line=" · ".join(x for x in (flow, run.get("started", "")) if x), steps=steps, layers=tuple(keys), columns=1)
 
 
 def _kinds(made: list, named: list[tuple[str, Table]]) -> list[str]:
