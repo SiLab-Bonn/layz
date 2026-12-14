@@ -29,6 +29,7 @@ from . import (
     Band,
     Figure,
     Heatmap,
+    LineStyle,
     Marker,
     Note,
     Plot,
@@ -191,17 +192,25 @@ def _colour(plot: Plot, field: str = "series") -> dict[str, Any]:
 
 
 def _curves(plot: Plot, name: str, curves: Mapping[str, Sequence[float]], y: dict[str, Any]) -> dict[str, Any]:
-    """Curves over the plot's x, a row to each (its label, whether dashed, x and its values); the
-    series' layer, without curves, a row of x alone (the plot's x, which paths and maps draw on)."""
+    """Curves over the plot's x, a row to each (its label, whether dashed, its instance and its
+    analysis where named, x and its values); the series' layer, without curves, a row of x alone
+    (the plot's x, which paths and maps draw on)."""
     x = _nums(plot.x)
     rows: list[dict[str, Any]] = [
-        {"series": label, **({"dashed": label in plot.dashed} if plot.dashed else {}), "x": x, "y": _nums(values)}
+        {
+            "series": label,
+            **({"dashed": label in plot.dashed} if plot.dashed else {}),
+            **({"instance": plot.instances[label]} if label in plot.instances else {}),
+            **({"analysis": plot.analyses[label]} if label in plot.analyses else {}),
+            "x": x,
+            "y": _nums(values),
+        }
         for label, values in curves.items()
     ]
     if not rows and name == "series" and x:
         rows = [{"x": x, "y": []}]
     mark: dict[str, Any] = {"type": "line", "strokeWidth": 2}
-    mark |= {"interpolate": "step"} if plot.histogram else {"point": len(plot.x) <= 100}
+    mark |= {"interpolate": "step"} if plot.histogram else {"point": not plot.dense()}
     encoding = {"x": _x(plot, "x"), "y": y, "color": _colour(plot)}
     if name == "y2" and plot.y2 is not None and plot.y2.paired:
         # each right curve in its left partner's colour (the left curve in its place), dashed
@@ -209,7 +218,9 @@ def _curves(plot: Plot, name: str, curves: Mapping[str, Sequence[float]], y: dic
         for index, row in enumerate(rows):
             row["partner"] = partners[index] if index < len(partners) else row["series"]
         encoding["color"] = _colour(plot, "partner")
-        mark["strokeDash"] = [6, 4]
+        mark["strokeDash"] = LineStyle.DASHED.dash
+    elif plot.grouped():
+        encoding |= _grouped(plot)
     elif plot.dashed:
         encoding["strokeDash"] = _dash()
     return {
@@ -226,9 +237,35 @@ def _dash() -> dict[str, Any]:
     return {
         "field": "dashed",
         "type": "nominal",
-        "scale": {"domain": [False, True], "range": [[1, 0], [6, 4]]},
+        "scale": {"domain": [False, True], "range": [LineStyle.SOLID.dash, LineStyle.DASHED.dash]},
         "legend": None,
     }
+
+
+def _grouped(plot: Plot) -> dict[str, Any]:
+    """Curves named by instance and analysis (``Plot.instances``, ``analyses``): the colour by the
+    ``instance`` column (the one blue where there are analyses alone), the dashes by the
+    ``analysis`` column, each analysis its line; the legend title over the instances, else the
+    analyses."""
+    encoding: dict[str, Any] = {"color": {"value": palette.series(0, Scheme.LIGHT)}}
+    if plot.instances:
+        names = plot.instance_names()
+        encoding["color"] = {
+            "field": "instance",
+            "type": "nominal",
+            "sort": names,
+            "legend": {"title": plot.legend_title},
+        }
+    if plot.analyses:
+        names = plot.analysis_names()
+        encoding["strokeDash"] = {
+            "field": "analysis",
+            "type": "nominal",
+            "sort": names,
+            "scale": {"domain": names, "range": [style.dash for style in list(LineStyle)[: len(names)]]},
+            "legend": {"title": None if plot.instances else plot.legend_title},
+        }
+    return encoding
 
 
 def _spreads(
@@ -738,6 +775,8 @@ def _plot(document: Mapping[str, Any], kept: Mapping[str, Any]) -> Plot:
     curves = [row for row in rows if "series" in row]
     right = named.get("y2")
     dashed = [row["series"] for row in [*curves, *_rows(right)] if row.get("dashed")]
+    # the legend's title: over the curves' colours, or over their lines where all are one blue
+    legend = encoding["color"].get("legend") or encoding.get("strokeDash", {}).get("legend") or {}
     spreads = _spread_rows(named.get("spreads")) | _spread_rows(named.get("y2_spreads"))
     if "spreads" in kept:
         spreads = {label: spreads[label] for label in kept["spreads"]["order"]}
@@ -764,7 +803,7 @@ def _plot(document: Mapping[str, Any], kept: Mapping[str, Any]) -> Plot:
         x_labels=_names(x),
         y_labels=_names(y),
         histogram=series["mark"].get("interpolate") == "step",
-        legend_title=encoding["color"]["legend"]["title"],
+        legend_title=legend.get("title"),
         x_markers=[Marker(row["at"], row["label"]) for row in _rows(named.get("x_markers"))],
         y_markers=[Marker(row["at"], row["label"]) for row in _rows(named.get("y_markers"))],
         x_bands=[Band(row["low"], row["high"], row["label"]) for row in _rows(named.get("x_bands"))],
@@ -790,6 +829,8 @@ def _plot(document: Mapping[str, Any], kept: Mapping[str, Any]) -> Plot:
         y2=_read_right(right) if right is not None else None,
         equal=kept.get("equal", False),
         board=kept.get("board", False),
+        instances={row["series"]: row["instance"] for row in curves if "instance" in row},
+        analyses={row["series"]: row["analysis"] for row in curves if "analysis" in row},
     )
 
 

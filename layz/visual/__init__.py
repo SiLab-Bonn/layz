@@ -16,13 +16,43 @@ its analysis (``flow/analysis``); reports are built from run records in ``flow/r
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from enum import Enum
 from typing import Any
 
 import numpy as np
 
 from .palette import Ramp
+
+
+class LineStyle(Enum):
+    """A curve's line, its value the dashes and gaps along it in px (none: solid): an analysis's on a
+    chart of several (``Plot.analyses``), in this order as the analyses pile up; ``DASHED`` also a
+    dashed curve's (``Plot.dashed``, a paired right axis's)."""
+
+    SOLID = ()
+    DASHED = (6, 4)
+    DOTTED = (2, 3)
+    DASH_DOT = (6, 3, 2, 3)
+    LONG_DASH = (12, 4)
+    LONG_DASH_DOT = (12, 3, 2, 3)
+
+    @property
+    def dasharray(self) -> str:
+        """Its dashes as SVG's ``stroke-dasharray``."""
+        return " ".join(str(length) for length in self.value) or "none"
+
+    @property
+    def dash(self) -> list[int]:
+        """Its dashes as Vega-Lite's ``strokeDash`` (solid: one dash, no gap)."""
+        return list(self.value) or [1, 0]
+
+    @property
+    def css(self) -> str:
+        """Its class on a page's curve."""
+        return self.name.lower().replace("_", "-")
 
 
 @dataclass(frozen=True)
@@ -266,6 +296,55 @@ class Plot:
     # a board (or a chip) from above: drawn as a picture of it, the figure's full width, no frame,
     # ticks or axis labels, a scale bar under it (implies ``equal``)
     board: bool = False
+    # curves of several instances or analyses over the same axes, each curve's by its label (every
+    # curve named, or none): an instance's colour is its place among them (blue first), an
+    # analysis's line its place among them (``LineStyle``, solid first, six at most); with analyses
+    # alone, every curve in blue (one instance's). A legend names the instances by colour and the
+    # analyses by line, in ink where both are named
+    instances: dict[str, str] = field(default_factory=dict)
+    analyses: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.grouped():
+            return
+        for kind, names in (("instances", self.instances), ("analyses", self.analyses)):
+            if names and set(names) != set(self.series):
+                raise ValueError(f"{self.name}: {kind} name each of its curves {list(self.series)}, not {list(names)}")
+        coloured = [
+            what
+            for what, held in (
+                ("a right axis", self.y2 is not None),
+                ("dashed curves", self.dashed),
+                ("spreads", self.spreads),
+                ("points", self.points),
+                ("traces", self.traces is not None),
+                ("shapes in a curve's colour", any(shape.series for shape in self.shapes)),
+            )
+            if held
+        ]
+        if coloured:
+            # their colours and lines would read as an instance's or an analysis's
+            raise ValueError(f"{self.name}: curves named by instance or analysis take no {', '.join(coloured)}")
+        pairs = [(self.instances.get(label), self.analyses.get(label)) for label in self.series]
+        if len(set(pairs)) < len(pairs):
+            raise ValueError(f"{self.name}: two curves of one instance and one analysis would be drawn alike")
+        if len(self.analysis_names()) > len(LineStyle):
+            raise ValueError(
+                f"{self.name}: {len(self.analysis_names())} analyses on one chart, {len(LineStyle)} line styles "
+                "(LineStyle); what a seventh takes is not decided"
+            )
+
+    def grouped(self) -> bool:
+        """Whether its curves are named by instance or analysis (``instances``, ``analyses``)."""
+        return bool(self.instances or self.analyses)
+
+    def instance_names(self) -> list[str]:
+        """Its curves' instances, each once, in the curves' order (their colours')."""
+        return list(dict.fromkeys(self.instances[label] for label in self.series if label in self.instances))
+
+    def analysis_names(self) -> list[str]:
+        """Its curves' analyses, each once, in the curves' order (their lines')."""
+        return list(dict.fromkeys(self.analyses[label] for label in self.series if label in self.analyses))
 
     def curves(self) -> list[str]:
         """Its curves' labels: the left axis's, then the right's (``y2``)."""
@@ -273,7 +352,10 @@ class Plot:
 
     def hue(self, label: str) -> int:
         """The colour a curve takes, counted from 0 (the palette's wrapping not applied): the
-        left's in order, the right's after them, or a paired right curve its left partner's."""
+        left's in order, the right's after them, or a paired right curve its left partner's; a
+        named instance's curves its place among the instances, a named analysis's alone the first."""
+        if self.grouped() and label in self.series:
+            return self.instance_names().index(self.instances[label]) if self.instances else 0
         if label in self.series:
             return list(self.series).index(label)
         right = list(self.y2.series) if self.y2 is not None else []
@@ -283,8 +365,23 @@ class Plot:
 
     def hues(self) -> int:
         """How many colours its curves take: the next set's (points, traces) first."""
+        if self.grouped():
+            return len(self.instance_names()) or 1
         paired = self.y2 is None or self.y2.paired
         return len(self.series) + (0 if paired or self.y2 is None else len(self.y2.series))
+
+    def style(self, label: str) -> LineStyle:
+        """The line a curve takes: its analysis's in their order, dashed where it is (``dashed``, a
+        paired right axis's), else solid."""
+        if label in self.analyses:
+            return list(LineStyle)[self.analysis_names().index(self.analyses[label])]
+        paired = self.y2 is not None and self.y2.paired and label in self.y2.series
+        return LineStyle.DASHED if label in self.dashed or paired else LineStyle.SOLID
+
+    def dense(self) -> bool:
+        """Whether its curves are more points than are marked (over 100: an INL over every code, a
+        spectrum), each drawn as a plain line."""
+        return len(self.x) > 100
 
     def every_map(self) -> list[Heatmap]:
         """Its maps in drawing order: ``heatmap``, then ``maps``."""
@@ -385,6 +482,125 @@ def rounded_plot(
         series={label: [rounded(value) for value in ys] for label, ys in series.items()},
         **options,
     )
+
+
+def shared(specs: Sequence[Plot | Figure | Timing]) -> list[Plot | Figure | Timing]:
+    """A record's figures with its analyses over the same axes on one chart: the plots of one curve
+    and nothing more whose axes agree (``_axes``) merged in the first one's place, each curve
+    named by what its plot's title says apart from the others' (``_apart``), its line its
+    analysis's in the one blue (``Plot.analyses``); the rest as they were. Dense curves
+    (``Plot.dense``: an INL over every code, a spectrum) keep a plot each, their lines in one
+    blue not told apart, as do curves one chart would flatten (``_flattened``: adc's energy beside
+    its DAC's), the owner's (2026-12-14)."""
+    groups: dict[tuple[Any, ...], list[Plot]] = {}
+    for spec in specs:
+        if isinstance(spec, Plot) and _alone(spec):
+            groups.setdefault(_axes(spec), []).append(spec)
+    together = [group for group in groups.values() if len(group) > 1 and not _flattened(group)]
+    merged = {id(group[0]): _merged(group) for group in together}
+    gone = {id(plot) for group in together for plot in group[1:]}
+    return [merged.get(id(spec), spec) for spec in specs if id(spec) not in gone]
+
+
+def _axes(plot: Plot) -> tuple[Any, ...]:
+    """What two plots must agree in to share a chart: each axis's label (its quantity and its unit:
+    ``Max |INL| (LSB)`` is not ``Max |INL| (DAC LSB)``), scale (log or linear), ticks and
+    categories, the range y spans at least, x's values (one x under every curve), and whether the
+    curves are a histogram's steps."""
+    return (
+        plot.x_label,
+        plot.y_label,
+        plot.x_log,
+        plot.y_log,
+        plot.x_ticks,
+        plot.y_ticks,
+        tuple(plot.x_labels or ()),
+        tuple(plot.y_labels or ()),
+        plot.y_range,
+        tuple(plot.x),
+        plot.histogram,
+    )
+
+
+def _alone(plot: Plot) -> bool:
+    """Whether a plot is one curve of few points over its axes and nothing more (no legend title,
+    marker, band, map, point or second axis to merge)."""
+    bare = Plot(
+        plot.name,
+        plot.title,
+        plot.x_label,
+        plot.y_label,
+        plot.x,
+        plot.series,
+        x_log=plot.x_log,
+        y_log=plot.y_log,
+        y_range=plot.y_range,
+        x_ticks=plot.x_ticks,
+        y_ticks=plot.y_ticks,
+        x_labels=plot.x_labels,
+        y_labels=plot.y_labels,
+        histogram=plot.histogram,
+    )
+    return len(plot.series) == 1 and not plot.dense() and plot == bare
+
+
+def _flattened(plots: list[Plot]) -> bool:
+    """Whether one chart of these plots' curves would flatten one: a curve that rises or falls
+    spanning less than a tenth of the chart's height (adc's energy per conversion, 28.9 pJ, beside
+    its DAC's 1 pJ, each varying by 0.12 pJ), in decades on a log axis."""
+    spans = []
+    for plot in plots:
+        values = [
+            math.log10(value) if plot.y_log else value
+            for value in next(iter(plot.series.values()))
+            if value is not None and math.isfinite(value) and (value > 0 or not plot.y_log)
+        ]
+        if values:
+            spans.append((min(values), max(values)))
+    if not spans:
+        return False
+    height = max(top for _, top in spans) - min(bottom for bottom, _ in spans)
+    return any(0 < top - bottom < 0.1 * height for bottom, top in spans)
+
+
+def _merged(plots: list[Plot]) -> Plot:
+    """Plots of one curve over the same axes as one chart of their analyses, named ``a_and_b``."""
+    title, names = _apart([plot.title for plot in plots])
+    if not all(names) or len(set(names)) < len(names):  # their titles do not tell them apart
+        title, names = plots[0].title, [plot.name for plot in plots]
+    return replace(
+        plots[0],
+        name="_and_".join(plot.name for plot in plots),
+        title=title,
+        series={name: next(iter(plot.series.values())) for name, plot in zip(names, plots, strict=True)},
+        analyses={name: name for name in names},
+    )
+
+
+def _apart(titles: list[str]) -> tuple[str, list[str]]:
+    """The words titles share before and after what tells them apart, as one title over them all,
+    and each one's own words: ``Delay at 0.5 mV over the supply`` and ``Delay at 100 mV over the
+    supply`` are ``Delay at 0.5 mV and 100 mV over the supply``, ``0.5 mV`` and ``100 mV`` (a
+    number keeps the word after it, its unit, and the one before it)."""
+    words = [title.split() for title in titles]
+    shortest = min(len(each) for each in words)
+    head = 0
+    while head < shortest and len({each[head] for each in words}) == 1:
+        head += 1
+    tail = 0
+    while head + tail < shortest and len({each[-1 - tail] for each in words}) == 1:
+        tail += 1
+    number = re.compile(r"[-+]?\d+(?:\.\d+)?")
+    if head and number.fullmatch(words[0][head - 1]):
+        head -= 1  # a number they share keeps its unit (``at 1 MHz``, ``at 1 GHz``: ``1 MHz``, ``1 GHz``)
+    while tail and any(number.fullmatch(each[len(each) - tail - 1]) for each in words if len(each) > tail):
+        tail -= 1  # its unit
+    own = [" ".join(each[head : len(each) - tail]) for each in words]
+    together = own[0] if len(own) == 1 else f"{', '.join(own[:-1])} and {own[-1]}"
+    title = " ".join(
+        part for part in (" ".join(words[0][:head]), together, " ".join(words[0][len(words[0]) - tail :])) if part
+    )
+    return title, own
 
 
 def true_runs(mask) -> list[tuple[int, int]]:

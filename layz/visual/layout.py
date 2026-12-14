@@ -494,6 +494,7 @@ def _extras(
     *,
     aside: float,
     solid: bool = False,
+    lowest: int = 1,
 ) -> tuple[str, float]:
     """A drawing's legend right of it (on a page, or printed in ``scheme``), and the height the
     whole figure takes from ``top`` down: with an ``aside`` (the legend's width, ``_aside``) each of
@@ -504,10 +505,10 @@ def _extras(
     if aside:
         rows = [
             (
-                _printed(key, scheme, dense, solid=solid)
+                _printed(key, scheme, dense, solid=solid, lowest=lowest)
                 if scheme
                 else f'<g class="{"solid " if solid else ""}ly ly-{palette.css_name(key)}">',
-                f" {_paint(_light(0.0, 0.0, 1.0), key, scheme)}" if solid else "",
+                f" {_paint(_light(0.0, 0.0, 1.0), key, scheme, lowest)}" if solid else "",
                 title(key),
             )
             for key in reversed(keys)
@@ -539,13 +540,16 @@ def _layer_named(opened: str, key: str, named: bool = True) -> str:
     return opened.replace("<g ", f'<g inkscape:groupmode="layer" inkscape:label="{label}" ', 1)
 
 
-def _printed(key: str, scheme: palette.Scheme, dense: bool, *, solid: bool = False, width: float | None = None) -> str:
+def _printed(
+    key: str, scheme: palette.Scheme, dense: bool, *, solid: bool = False, width: float | None = None, lowest: int = 1
+) -> str:
     """A layer's group opened as a printed drawing has it (a document's figure through
     rsvg-convert: a PDF, or a PNG for a dense layout), its colours as attributes and no stylesheet
     (no ``light-dark()``, no ``color-mix()``): the page's look in ``scheme``'s fixed colours, its
     edges ``width`` wide (``EDGE_WIDTH`` unless given), black or, in a ``dense`` drawing and on a solid, its own; a solid's faces
-    each their own fill (``_paint``), a well's a quarter opaque."""
-    style = palette.layer(key)
+    each their own fill (``_paint``), a well's a quarter opaque; a metal's hue counted from the
+    stack's ``lowest`` metal (``palette.lowest_metal``)."""
+    style = palette.layer(key, lowest)
     width = EDGE_WIDTH if width is None else width
     edge = style.edge(scheme) if dense or solid else EDGE
     if solid:
@@ -560,13 +564,13 @@ def _printed(key: str, scheme: palette.Scheme, dense: bool, *, solid: bool = Fal
     )
 
 
-def _paint(shade: float, key: str, scheme: palette.Scheme | None) -> str:
+def _paint(shade: float, key: str, scheme: palette.Scheme | None, lowest: int = 1) -> str:
     """A solid's face's colour: on a page its share of its layer's colour for the stylesheet to mix
     (``--l``); printed, the colour itself, mixed as the stylesheet would: the layer's colour 55 %
     toward the paper, then that much of it toward black."""
     if scheme is None:
         return f'style="--l:{shade * 100:.0f}%"'
-    colour, paper, share = palette.layer(key).fill(scheme), palette.paper(scheme), round(shade * 100) / 100
+    colour, paper, share = palette.layer(key, lowest).fill(scheme), palette.paper(scheme), round(shade * 100) / 100
     mixed = (round((0.55 * int(colour[i : i + 2], 16) + 0.45 * int(paper[i : i + 2], 16)) * share) for i in (1, 3, 5))
     return f'fill="#{"".join(f"{value:02x}" for value in mixed)}"'
 
@@ -613,6 +617,7 @@ def top(
     (``_extras``). With a ``heading`` or ``fields`` (the block's name; the kit and the parameters
     that made it), a title block over it (``_heading``). ``edges``: how its shapes are edged (``Edges``)."""
     keys = [key for key in geometry.ordered() if key not in hidden and palette.layer(key).visible]
+    lowest = palette.lowest_metal(geometry.layers)
     x0, y0, x1, y1 = geometry.box
     # the shapes' own extent (the boundary's where there are none)
     points = [p for key in keys for polygon in geometry.layers[key] for p in polygon[0]] or [(x0, y0), (x1, y1)]
@@ -635,13 +640,15 @@ def top(
     dense = " dense" if crowded else ""
     groups = [
         _layer_named(
-            _printed(key, scheme, crowded) if scheme else f'<g class="ly ly-{palette.css_name(key)}">', key, standalone
+            _printed(key, scheme, crowded, lowest=lowest) if scheme else f'<g class="ly ly-{palette.css_name(key)}">',
+            key,
+            standalone,
         )
         + "".join(f'<path d="{"".join(_path(ring) for ring in polygon)}" fill-rule="evenodd"/>' for polygon in polygons)
         + "</g>"
         for key, polygons in placed.items()
     ]
-    extra, total = _extras(keys, height, pad, scheme, crowded, aside=aside)
+    extra, total = _extras(keys, height, pad, scheme, crowded, aside=aside, lowest=lowest)
     if dimensions:  # the bottom edge left to right, the left edge bottom to top
         corner = ((left, low), at(left, low))
         dimensioned, lowest = _dimensions(
@@ -802,6 +809,7 @@ def solid(
     ``top``'s; a solid's faces are edged in their layer's colour either way."""
     turn, tilt = math.radians(azimuth), math.radians(elevation)
     keys = [key for key in geometry.ordered() if key in heights and palette.layer(key).visible]
+    lowest = palette.lowest_metal(geometry.layers)
     keys.sort(key=lambda key: (heights[key][1], heights[key][0]))
 
     def project(x: float, y: float, z: float) -> tuple[float, float, float]:
@@ -862,19 +870,20 @@ def solid(
     groups = []
     for key, walls, tops in drawn:
         body = "".join(
-            f'<path d="{_path([at(p) for p in wall])}" {_paint(shade, key, scheme)}/>' for _, wall, shade in walls
+            f'<path d="{_path([at(p) for p in wall])}" {_paint(shade, key, scheme, lowest)}/>'
+            for _, wall, shade in walls
         )
         body += "".join(
-            f'<path class="top" d="{"".join(_path([at(p) for p in ring]) for ring in rings)}" fill-rule="evenodd" {_paint(lit, key, scheme)}/>'
+            f'<path class="top" d="{"".join(_path([at(p) for p in ring]) for ring in rings)}" fill-rule="evenodd" {_paint(lit, key, scheme, lowest)}/>'
             for rings in tops
         )
         opened = (
-            _printed(key, scheme, crowded, solid=True, width=width)
+            _printed(key, scheme, crowded, solid=True, width=width, lowest=lowest)
             if scheme
             else f'<g class="solid ly ly-{palette.css_name(key)}">'
         )
         groups.append(f"{_layer_named(opened, key, standalone)}{body}</g>")
-    extra, total = _extras(keys, height, pad, scheme, crowded, aside=aside, solid=True)
+    extra, total = _extras(keys, height, pad, scheme, crowded, aside=aside, solid=True, lowest=lowest)
     if dimensions and keys:  # the block's two near bottom edges, dimensioned
         floor = min(heights[key][0] for key in keys)
         xs = [x for key in keys for polygon in geometry.layers[key] for x, _ in polygon[0]]

@@ -55,6 +55,7 @@ def restyled(text: str, layers: Mapping[str, tuple[int, int] | None]) -> str:
     layer a quiet hollow outline. The colours are the light page's: its middle shades show on
     KLayout's black and on a white background alike."""
     exact = {tuple(number): key for key, number in layers.items() if number}
+    lowest = palette.lowest_metal(key for key, number in layers.items() if number)
     by_layer: dict[int, str] = {}
     for key, number in layers.items():
         if number and not key.endswith(".PIN"):
@@ -69,10 +70,10 @@ def restyled(text: str, layers: Mapping[str, tuple[int, int] | None]) -> str:
         key = exact.get(number)
         fill: str | None = "I1"
         if key is not None:
-            style = palette.layer(key)
+            style = palette.layer(key, lowest)
             shown, fill = colour(style), pattern(style.group)
         elif number[0] in by_layer:
-            shown = colour(palette.layer(by_layer[number[0]]))
+            shown = colour(palette.layer(by_layer[number[0]], lowest))
         else:
             shown = palette.quiet(Scheme.LIGHT)
         for tag, value in (("frame-color", shown.lower()), ("fill-color", shown.lower()), ("dither-pattern", fill)):

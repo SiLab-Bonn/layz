@@ -20,7 +20,7 @@ import zlib
 from collections.abc import Sequence
 from html import escape
 
-from . import Figure, Heatmap, Plot, Points, Timing, Traces, axes, palette, pick
+from . import Figure, Heatmap, LineStyle, Plot, Points, Timing, Traces, axes, palette, pick
 from .axes import Axis, Corner, Scale
 from .style import page_figure
 
@@ -51,7 +51,13 @@ def css() -> str:
         ".plot .guided { fill: var(--guide); font-size: 12px; }\n"
         ".plot .trail { fill: none; stroke: var(--guide); }\n"
         ".plot .curve { fill: none; stroke-width: 2; stroke-linejoin: round; }\n"
-        ".plot .dashed .curve { stroke-dasharray: 6 4; }\n"
+        # each line but the solid one: a dashed curve's, an analysis's (``Plot.style``)
+        + "".join(
+            f".plot .{style.css} .curve {{ stroke-dasharray: {style.dasharray}; }}\n"
+            for style in LineStyle
+            if style is not LineStyle.SOLID
+        )
+        + ".plot .inked { stroke: var(--ink); fill: var(--ink); }\n"  # an analysis's key beside instances'
         ".plot .dot { r: 3; stroke: none; } .plot .key text { fill: var(--ink); }\n"
         f"{series}\n"
         ".plot .hit { fill: transparent; stroke: none; }\n"
@@ -493,20 +499,19 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
         )
     if set(plot.spreads) - set(plot.curves()):
         raise ValueError(f"{plot.name}: spreads of {sorted(set(plot.spreads) - set(plot.curves()))}, not its curves")
-    dense = len(plot.x) > 100
+    dense = plot.dense()
     x_unit = _unit(x.label)
     right = axes.right_axis(plot)
     on = _Box(box.left, box.top, box.right, box.bottom, x, right) if right is not None else box
     curves = [(label, values, box) for label, values in plot.series.items()]
     curves += [(label, values, on) for label, values in (plot.y2.series.items() if plot.y2 is not None else ())]
-    keys: list[tuple[str, str, bool]] = []  # each legend entry: its classes, its label, whether a line
+    # each legend entry: its classes, its label, whether a line, whether a dot on it
+    keys: list[tuple[str, str, bool, bool]] = []
     keyed = axes.legend_curves(plot)
-    paired = list(plot.y2.series) if plot.y2 is not None and plot.y2.paired else []
     series_out: list[tuple[str, str, str]] = []
     for label, values, scale in curves:
         y, y_unit = scale.y, _unit(scale.y.label)
-        dashed = label in plot.dashed or label in paired
-        cls = f"series s{plot.hue(label) % len(palette.series_hues()) + 1}" + (" dashed" if dashed else "")
+        cls = f"series s{plot.hue(label) % len(palette.series_hues()) + 1}" + _line(plot.style(label))
         marks = [(px, scale.py(y.of(value))) for px, value in zip(xs, values, strict=False)]
         spread = _spread(xs, *plot.spreads[label], scale) if label in plot.spreads else ""
         if plot.histogram:
@@ -527,17 +532,34 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
                 )
         series_out.append((cls, label, spread + body))
         if label in keyed:
-            keys.append((cls, label, True))
+            keys.append((cls, label, True, True))
+    # curves named by instance and analysis (``Plot.instances``, ``analyses``): a key to each
+    # instance in its colour, then to each analysis in its line (in ink beside instances)
+    marked = not dense and not plot.histogram
+    for instance in plot.instance_names():
+        keys.append(
+            (
+                f"series s{plot.hue(_first(plot.instances, instance)) % len(palette.series_hues()) + 1}",
+                instance,
+                True,
+                marked,
+            )
+        )
+    ink = "inked" if plot.instances else "s1"
+    for analysis in plot.analysis_names():
+        keys.append((f"series {ink}{_line(plot.style(_first(plot.analyses, analysis)))}", analysis, True, marked))
     y = box.y
     points_out: list[str] = []
     for index, points in enumerate(plot.points):
         points_out.append(_points(points, box, plot.hues() + index))
         if points.label and points.values is None:
-            keys.append((f"series s{(plot.hues() + index) % len(palette.series_hues()) + 1}", points.label, False))
+            keys.append(
+                (f"series s{(plot.hues() + index) % len(palette.series_hues()) + 1}", points.label, False, True)
+            )
     hues = len(palette.series_hues())
     first = plot.hues() + len(plot.points)  # a set of traces takes the colours after the curves' and points'
     groups = plot.traces.groups if plot.traces is not None else []
-    keys += [(f"series s{(first + index) % hues + 1}", group, True) for index, group in enumerate(groups)]
+    keys += [(f"series s{(first + index) % hues + 1}", group, True, True) for index, group in enumerate(groups)]
     legend = bool(axes.legend_entries(plot))
     width = axes.legend_width(plot)
     height = 20 * len(keys) + (20 if plot.legend_title else 0)
@@ -625,9 +647,9 @@ def _panel(plot: Plot, box: _Box, name: str, *, x_labels: bool = True, y_labels:
         )
     if legend:
         named = sum(1 for _, label, _ in series_out if label in keyed)  # the curves' keys, drawn with them
-        for row, (cls, label, line) in enumerate(keys[named:], start=named):
+        for row, (cls, label, line, dot) in enumerate(keys[named:], start=named):
             out.append(
-                f'<g class="{cls}">{_key(corner, row + (1 if plot.legend_title else 0), label, line=line, marked=True)}</g>'
+                f'<g class="{cls}">{_key(corner, row + (1 if plot.legend_title else 0), label, line=line, marked=dot)}</g>'
             )
     if plot.traces is not None and plot.traces.barred and not plot.every_map():
         out.append(
@@ -673,6 +695,16 @@ def _spread(xs: Sequence[float], low: Sequence[float | None], high: Sequence[flo
         if len(run) > 1
     ]
     return f'<path class="spread" d="{"".join(paths)}"/>' if paths else ""
+
+
+def _line(style: LineStyle) -> str:
+    """A curve's class for its line (none where solid)."""
+    return "" if style is LineStyle.SOLID else f" {style.css}"
+
+
+def _first(names: dict[str, str], name: str) -> str:
+    """The first curve named ``name`` (an instance's, an analysis's)."""
+    return next(label for label, its in names.items() if its == name)
 
 
 def _key(corner: tuple[float, float], row: int, label: str, *, line: bool, marked: bool) -> str:

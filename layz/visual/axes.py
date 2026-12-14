@@ -423,19 +423,22 @@ def tinted(plot: Plot) -> bool:
 
 def legend_curves(plot: Plot) -> list[str]:
     """The curves a plot's legend names: every one, but a paired right axis's (its label says
-    them) and none where each axis's label names its one curve (``tinted``)."""
-    if tinted(plot):
+    them) and none where each axis's label names its one curve (``tinted``) or where they are
+    named by instance and analysis (``legend_entries`` names those)."""
+    if tinted(plot) or plot.grouped():
         return []
     return list(plot.series) if plot.y2 is not None and plot.y2.paired else plot.curves()
 
 
 def legend_entries(plot: Plot) -> list[str]:
-    """A plot's legend entries: its curves' (``legend_curves``), then its labelled sets of points
-    in one colour, then its sets of traces (``Traces.groups``); none where there is but one and
+    """A plot's legend entries: its curves' (``legend_curves``) or their instances' and analyses'
+    (``Plot.instances``, ``analyses``), then its labelled sets of points in one colour, then its
+    sets of traces (``Traces.groups``); none where there is but one and
     nothing else is drawn (a single curve needs no legend; a set of failed points beside curves
     its axis labels name does)."""
     points = [points.label for points in plot.points if points.label and points.values is None]
-    entries = [*legend_curves(plot), *points, *(plot.traces.groups if plot.traces is not None else ())]
+    groups = plot.traces.groups if plot.traces is not None else ()
+    entries = [*legend_curves(plot), *plot.instance_names(), *plot.analysis_names(), *points, *groups]
     unnamed = len(plot.curves()) - len(legend_curves(plot))  # curves drawn that the axis labels name
     return entries if len(entries) > 1 or (entries and unnamed) else []
 

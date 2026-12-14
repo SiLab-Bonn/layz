@@ -12,6 +12,7 @@ https://developer.gnome.org/hig/reference/palette.html.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum, auto
 
@@ -185,33 +186,41 @@ class LayerStyle:
         return ink(scheme) if self.hue is None else edge(self.hue, scheme)
 
 
-def metal_hue(level: int) -> Hue:
-    """The hue of metal ``level`` (from 0), as matplotlib's plots take their colours: blue, red,
-    green from metal 0 up, then yellow, purple and orange, and round again (owner, 2026-12-04;
-    counted from metal 0 since 2026-12-08, so a kit with a metal 0 draws it blue, not in the gate's
-    orange). The active area and the gate are purple and orange (``layer``), so the stack from the
-    active area up runs through the six hues: the active area, the gate, metals 0 to 3, then metal
-    4 up (purple, orange, blue, ...). A kit without a metal 0 starts at red."""
+def lowest_metal(keys: Iterable[str]) -> int:
+    """The metal the hues count from in a stack whose layers are ``keys``: metal 0 where the stack
+    has one (NS3K), else metal 1 (every other kit; owner, 2026-12-14)."""
+    return 0 if "M0" in keys else 1
+
+
+def metal_hue(level: int, lowest: int = 1) -> Hue:
+    """The hue of metal ``level`` in a stack whose lowest metal is ``lowest`` (``lowest_metal``), as
+    matplotlib's plots take their colours: blue, red, green from the lowest metal up, then yellow,
+    purple and orange, and round again (owner, 2026-12-04). The lowest metal is blue in every kit:
+    metal 1, or metal 0 in a stack that has one (owner, 2026-12-14: "No m0 should be blue only in
+    ns3k. All other pdks start on m1 blue"). The active area and the gate are purple and orange
+    (``layer``), so the stack from the active area up runs through the six hues: the active area,
+    the gate and the lowest four metals, then the fifth metal up (purple, orange, blue, ...)."""
     cycle = (Hue.BLUE, Hue.RED, Hue.GREEN, Hue.YELLOW, Hue.PURPLE, Hue.ORANGE)
-    return cycle[level % len(cycle)]
+    return cycle[(level - lowest) % len(cycle)]
 
 
-def layer(key: str) -> LayerStyle:
+def layer(key: str, lowest: int = 1) -> LayerStyle:
     """The style of a layer by its generic key (a kit's ``layout.tech.LAYERS``): ``NW`` and ``DNW``
     the wells, ``PP`` and ``NP`` the implants, ``OD`` the active area, ``PO`` the gate, ``CO`` the
     contact, ``M<n>`` a metal and ``V<n>`` the cut above it (in its metal's hue: via1 as metal1),
-    ``BND`` the boundary, ``<key>.PIN`` a layer's pin shapes; any other key a quiet outline."""
+    ``BND`` the boundary, ``<key>.PIN`` a layer's pin shapes; any other key a quiet outline. A metal's
+    hue counts from the stack's ``lowest`` metal (``lowest_metal`` of the stack's keys)."""
     if key.endswith(".PIN"):
-        base = layer(key[: -len(".PIN")])
+        base = layer(key[: -len(".PIN")], lowest)
         return LayerStyle(base.hue, LayerGroup.PIN, 0.0, None, False, base.order + 0.5)
     metal = re.fullmatch(r"M(\d+)", key)
     if metal:
         level = int(metal[1])
-        return LayerStyle(metal_hue(level), LayerGroup.METAL, 0.5, None, True, 10 + 2 * level)
+        return LayerStyle(metal_hue(level, lowest), LayerGroup.METAL, 0.5, None, True, 10 + 2 * level)
     cut = re.fullmatch(r"V(\d+)", key)
     if cut:
         level = int(cut[1])
-        return LayerStyle(metal_hue(level), LayerGroup.CUT, 0.9, None, True, 11 + 2 * level)
+        return LayerStyle(metal_hue(level, lowest), LayerGroup.CUT, 0.9, None, True, 11 + 2 * level)
     match key:
         case "DNW":
             return LayerStyle(Hue.BROWN, LayerGroup.WELL, 0.0, (6, 4), False, 0)
@@ -221,7 +230,7 @@ def layer(key: str) -> LayerStyle:
             return LayerStyle(Hue.ORANGE, LayerGroup.IMPLANT, 0.0, (3, 3), False, 2)
         case "NP":
             return LayerStyle(Hue.BLUE, LayerGroup.IMPLANT, 0.0, (3, 3), False, 2.1)
-        case "OD":  # purple and orange, as metals 4 and 5 (``metal_hue``)
+        case "OD":  # purple and orange, as the fifth and sixth metals (``metal_hue``)
             return LayerStyle(Hue.PURPLE, LayerGroup.FRONT, 0.5, None, True, 4)
         case "PO":
             return LayerStyle(Hue.ORANGE, LayerGroup.FRONT, 0.5, None, True, 5)
@@ -254,8 +263,9 @@ def css(layers: tuple[str, ...] = ()) -> str:
         f"--s{index + 1}: {_pair(series(index, Scheme.LIGHT), series(index, Scheme.DARK))};"
         for index in range(len(series_hues()))
     ]
+    lowest = lowest_metal(layers)
     for key in layers:
-        style, name = layer(key), css_name(key)
+        style, name = layer(key, lowest), css_name(key)
         rows.append(f"--{name}-f: {_pair(style.fill(Scheme.LIGHT), style.fill(Scheme.DARK))};")
         rows.append(f"--{name}-e: {_pair(style.edge(Scheme.LIGHT), style.edge(Scheme.DARK))};")
     return ":root { color-scheme: light dark; " + " ".join(rows) + " }"
