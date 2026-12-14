@@ -66,6 +66,30 @@ def printable(svg: str) -> str:
     return _PIN.sub("", svg)
 
 
+def _cache() -> Path | None:
+    """The prints' cache home: ``build/.cache`` in this checkout (fontconfig's ``fontconfig/`` in it,
+    made here), so each checkout warms its own on a local disk; None where it cannot be made (a
+    read-only install: the user's own then)."""
+    home = Path(__file__).resolve().parents[2] / "build" / ".cache"
+    try:
+        (home / "fontconfig").mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    return home
+
+
+def _environment(folder: Path) -> dict[str, str]:
+    """rsvg-convert's environment: ``_fontconfig``'s file in ``folder``, and its cache home in this
+    checkout (``_cache``). The user's, ``~/.cache``, may be a slow network home whose every font
+    cache each print reads again; a ``<cachedir>`` in the file would not do, as fontconfig still
+    reads the valid caches it finds in the user's and writes none of its own."""
+    env = {**os.environ, "FONTCONFIG_FILE": str(_fontconfig(folder))}
+    home = _cache()
+    if home is not None:
+        env["XDG_CACHE_HOME"] = str(home)
+    return env
+
+
 def _fontconfig(folder: Path) -> Path:
     """A fontconfig file in ``folder``: the system's fonts and this module's, ``serif`` set in
     Latin Modern Roman and ``monospace`` in Latin Modern Mono (the system's faces for a glyph they
@@ -98,7 +122,7 @@ def write(svg: Path, out: Path | None = None, *, dpi: float = 96.0) -> Path:
     with tempfile.TemporaryDirectory() as folder:
         light = Path(folder) / "print.svg"
         light.write_text(printable(svg.read_text()))
-        env = {**os.environ, "FONTCONFIG_FILE": str(_fontconfig(Path(folder)))}
+        env = _environment(Path(folder))
         # a PNG on white, as a printed page (a viewer would else show it on its own colour, black in a dark one)
         kind = ["-f", "png", "--zoom", f"{dpi / 96.0:g}", "-b", "white"] if out.suffix == ".png" else ["-f", "pdf"]
         done = subprocess.run(
