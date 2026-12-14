@@ -11,7 +11,7 @@ set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 
 VERSION=10.0.8
-TOOLS=${TOOLS:-${XDG_DATA_HOME:-$HOME/.local/share}/layz}
+TOOLS=${TOOLS:-${LAYZ_TOOLS:-${XDG_DATA_HOME:-$HOME/.local/share}/layz}}   # LAYZ_TOOLS: where layz.kicad looks too
 ENV="$TOOLS/kicad-env"
 # what the KiCad steps import (the rest of layz runs in .layz-env): KiCad's Python may be old
 # (3.9 in KiCad.app, 3.11 in the AppImage), so nothing here needs a newer one

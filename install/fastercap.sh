@@ -28,7 +28,7 @@ fi
 (( ${#missing[@]} == 0 )) || need_system "${missing[*]}"
 [[ "$(uname)" == Darwin ]] && export OpenMP_ROOT="${OpenMP_ROOT:-$(brew --prefix)/opt/libomp}"
 
-TOOLS=${TOOLS:-${XDG_DATA_HOME:-$HOME/.local/share}/layz}
+TOOLS=${TOOLS:-${LAYZ_TOOLS:-${XDG_DATA_HOME:-$HOME/.local/share}/layz}}   # LAYZ_TOOLS: where layz.kicad looks too
 JOBS=${JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}
 mkdir -p "$TOOLS/src"
 cd "$TOOLS/src"

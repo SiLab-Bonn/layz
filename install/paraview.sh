@@ -12,7 +12,7 @@ set -euo pipefail
 
 VERSION=6.2.1   # ParaView's own build, for RHEL-like systems
 SERIES=6.2
-TOOLS=${TOOLS:-${XDG_DATA_HOME:-$HOME/.local/share}/layz}
+TOOLS=${TOOLS:-${LAYZ_TOOLS:-${XDG_DATA_HOME:-$HOME/.local/share}/layz}}   # LAYZ_TOOLS: where layz.kicad looks too
 
 case "$(os_family)" in
     rhel)

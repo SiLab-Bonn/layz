@@ -48,6 +48,10 @@ What comes from where (Debian, Ubuntu, AlmaLinux, macOS):
 - KiCad 10: layz's own, apart from any KiCad you have: KiCad's AppImage unpacked into
   `~/.local/share/layz` on Linux (KiCad.app on macOS), with a small environment on KiCad's own
   Python where layz runs the steps that need `pcbnew`. Nothing of it goes on your PATH.
+- `LAYZ_TOOLS=/a/local/folder` puts layz's own tools (KiCad, ParaView's build, FasterCap) there
+  instead of `~/.local/share/layz`, for the installers and for layz alike: where the home is on a
+  slow network disk, KiCad's Python can take half a minute to start from it. Export it in your
+  shell's startup file, so layz finds them.
 - KLayout 0.30.13 from klayout.org (Ubuntu `.deb`, RHEL/AlmaLinux `.rpm`, macOS `.dmg`); the
   distribution's on Debian, Fedora and Arch, for which klayout.org builds none.
 - ParaView: the distribution's on Debian and Ubuntu, Homebrew on macOS; on AlmaLinux, ParaView's

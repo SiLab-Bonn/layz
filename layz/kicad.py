@@ -1,6 +1,6 @@
 """layz's own KiCad: kicad-cli and the pcbnew Python module, kept apart from any KiCad the user has.
 
-install/kicad.sh puts KiCad 10 in ~/.local/share/layz (KiCad's AppImage, unpacked, on Linux;
+install/kicad.sh puts KiCad 10 in $LAYZ_TOOLS, else ~/.local/share/layz (KiCad's AppImage, unpacked, on Linux;
 KiCad.app on macOS) with a small Python environment on KiCad's own Python (``kicad-env``: KiCad's
 Python is 3.11 in the AppImage, 3.9 in KiCad.app, too old for all of layz, so only the steps that
 need pcbnew run there: board -> .hyp, and reading a board for pex; they must run on Python 3.9). This module finds them; nothing goes on the user's PATH.
@@ -20,7 +20,8 @@ import sys
 from pathlib import Path
 
 VERSION = "10.0.8"
-TOOLS = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "layz"
+# layz's tools ($LAYZ_TOOLS: a local disk where the home is a slow network one), else the user's data folder
+TOOLS = Path(os.environ.get("LAYZ_TOOLS") or Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "layz")
 REPO = Path(__file__).resolve().parents[1]  # the clone; its `layz` link is the package
 APP = Path("/Applications/KiCad/KiCad.app")
 
